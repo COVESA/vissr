@@ -268,7 +268,7 @@ func jsonifyTreeNode(nodeHandle *utils.Node_t, jsonBuffer string, depth int, max
 	var newJsonBuffer string
 	nodeName := utils.VSSgetName(nodeHandle)
 	newJsonBuffer += `"` + nodeName + `":{`
-	nodeType := utils.VSSgetType(nodeHandle)
+	nodeType := utils.NodetypeToString(utils.VSSgetType(nodeHandle))
 	newJsonBuffer += `"type":"` + nodeType + `",`
 	nodeDefault := utils.VSSgetDefault(nodeHandle)
 	if len(nodeDefault) > 0 {
@@ -618,6 +618,12 @@ func handleMultiSignalRequest(action string, requestMap map[string]interface{}, 
 // path's root tree is unknown or the path does not resolve to at least
 // one node.
 func resolveSignalPath(path string) (searchData utils.SearchData_t, validation int, ok bool) {
+	// The multiple tree addressability Read does not support wildcards, see the CORE spec, and
+	// the HTTPS section of the TRANSPORT spec: "SHALL NOT contain wildcards". Each element
+	// addresses exactly one signal, so a wildcard must not be expanded to its first match.
+	if strings.Contains(path, "*") {
+		return utils.SearchData_t{}, 0, false
+	}
 	VSSTreeRoot := utils.SetRootNodePointer(path)
 	if VSSTreeRoot == nil {
 		return utils.SearchData_t{}, 0, false
@@ -762,7 +768,7 @@ func handleMultiSetRequest(requestMap map[string]interface{}, tDChanIndex int, s
 			setErrorAndForward(requestMap, tDChanIndex, 6, "") //unavailable_data
 			return
 		}
-		if utils.VSSgetType(searchData.NodeHandle) != utils.ACTUATOR {
+		if !utils.IsWritableType(utils.VSSgetType(searchData.NodeHandle)) { // actuator (VehicleData profile) or rw (Data profile)
 			utils.SetErrorResponse(requestMap, errorResponseMap, 1, "Forbidden to write to read-only resource") //invalid_data
 			backendChan[tDChanIndex] <- errorResponseMap
 			return
@@ -1134,7 +1140,7 @@ func verifyStructMember(memberName string, typeSearch []utils.SearchData_t, matc
 }
 
 func validateData(requestMap map[string]interface{}, searchData []utils.SearchData_t, filterList []utils.FilterObject) (int, string) { // -1, "" means valid data
-	if requestMap["action"] == "set" && utils.VSSgetType(searchData[0].NodeHandle) != utils.ACTUATOR {
+	if requestMap["action"] == "set" && !utils.IsWritableType(utils.VSSgetType(searchData[0].NodeHandle)) { // actuator (VehicleData profile) or rw (Data profile)
 		return 1, "Forbidden to write to read-only resource" //invalid_data
 	}
 	if requestMap["filter"] == nil {
@@ -1284,11 +1290,11 @@ func getRangeBoundary(pMap map[string]interface{}) string {
 	return bVal
 }
 
-func initiateFileTransfer(requestMap map[string]interface{}, nodeType string, path string) map[string]interface{} {
+func initiateFileTransfer(requestMap map[string]interface{}, nodeType utils.NodeTypes_t, path string) map[string]interface{} {
 	var ftInitData utils.FileTransferCache
 	var responseMap = map[string]interface{}{}
 	routerId, _ := requestMap["RouterId"].(string)
-	if requestMap["action"] == "set" && nodeType == utils.ACTUATOR { // download
+	if requestMap["action"] == "set" && utils.IsWritableType(nodeType) { // download, actuator or rw node
 		// requestMap["value"] arrives from client JSON. If the client
 		// sends a non-object value (e.g. a bare string) for a
 		// FileDescriptor actuator, the previous direct
@@ -1331,7 +1337,7 @@ func initiateFileTransfer(requestMap map[string]interface{}, nodeType string, pa
 		utils.SetErrorResponse(requestMap, errorResponseMap, 7, "") //service_unavailable
 		return errorResponseMap
 
-	} else if requestMap["action"] == "get" && nodeType == utils.SENSOR { //upload
+	} else if requestMap["action"] == "get" && utils.IsUploadFileType(nodeType) { //upload, sensor or ro node
 		reqPath, ok := requestMap["path"].(string)
 		if !ok {
 			utils.SetErrorResponse(requestMap, errorResponseMap, 1, "missing/invalid path")

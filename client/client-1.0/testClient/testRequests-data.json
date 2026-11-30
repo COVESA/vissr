@@ -1,0 +1,150 @@
+{
+    "http": [
+        {
+            "action": "get",
+            "path": "Driver.Name"
+        },
+        {
+            "action": "get",
+            "path": "Incorrect.Path"
+        },
+        {
+            "action": "get",
+            "path": "Driver.Preferences",
+            "filter": {
+                "variant": "paths",
+                "parameter": [
+                    "Language",
+                    "Units"
+                ]
+            }
+        },
+        {
+            "action": "set",
+            "path": "Driver.Preferences.Language",
+            "value": "sv"
+        },
+        {
+            "action": "set",
+            "path": "Driver.Name",
+            "value": "Not writable, ro"
+        },
+        {
+            "action": "get",
+            "data": [
+                "Driver.Name",
+                "Driver.Preferences.Language"
+            ]
+        },
+        {
+            "action": "set",
+            "data": [
+                {
+                    "path": "Driver.Preferences.Language",
+                    "value": "en"
+                },
+                {
+                    "path": "Driver.Emergency.ContactPhone",
+                    "value": "0701234567"
+                }
+            ]
+        },
+        {
+            "action": "set",
+            "data": [
+                {
+                    "path": "Driver.Preferences.Language",
+                    "value": "en"
+                },
+                {
+                    "path": "Driver.Name",
+                    "value": "Not writable, ro"
+                }
+            ]
+        }
+    ],
+    "ws": [
+        {
+            "action": "get",
+            "path": "Driver.Name",
+            "requestId": "301"
+        },
+        {
+            "action": "get",
+            "path": "Incorrect.Path",
+            "requestId": "302"
+        },
+        {
+            "action": "get",
+            "path": "Driver.Preferences",
+            "filter": {
+                "variant": "paths",
+                "parameter": [
+                    "Language",
+                    "Units"
+                ]
+            },
+            "requestId": "303"
+        },
+        {
+            "action": "set",
+            "path": "Driver.Preferences.Language",
+            "value": "sv",
+            "requestId": "304"
+        },
+        {
+            "action": "set",
+            "path": "Driver.Name",
+            "value": "Not writable, ro",
+            "requestId": "305"
+        },
+        {
+            "action": "get",
+            "path": "Driver",
+            "filter": {
+                "variant": "metadata",
+                "parameter": "0"
+            },
+            "requestId": "306"
+        },
+        {
+            "action": "discover",
+            "path": "Driver.Preferences",
+            "depth": "0",
+            "requestId": "307"
+        },
+        {
+            "action": "discover",
+            "path": "HIM",
+            "depth": "0",
+            "requestId": "308"
+        },
+        {
+            "action": "get",
+            "data": [
+                "Driver.Name",
+                "Driver.Preferences.Language"
+            ],
+            "requestId": "309"
+        },
+        {
+            "action": "set",
+            "data": [
+                {
+                    "path": "Driver.Preferences.Language",
+                    "value": "en"
+                },
+                {
+                    "path": "Driver.Emergency.ContactPhone",
+                    "value": "0701234567"
+                }
+            ],
+            "requestId": "310"
+        },
+        {
+            "action": "get",
+            "path": "Server.Support.Profile",
+            "requestId": "311"
+        }
+    ]
+}

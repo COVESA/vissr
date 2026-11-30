@@ -65,7 +65,7 @@ any commits to this repo.
 To test the "VISSR tech stack", the server together with data store and feeder, the runtest.sh is available in the root directory.
 This bash script starts the server and the feedervx (x is the latest of existing feeder templates) in the background,
 and then the testClient is started in the terminal window.
-The testClient reads the testRequests.json file for the requests it will issue to the different transport protocols,
+The testClient reads the testRequests-vehicleData.json file for the requests it will issue to the different transport protocols,
 and then it prints the requests and the responses in the terminal window.
 After each set of test requests for the same transport protocol it will wait until the keyboard return key is received,
 allowing the operator to gett time to inspect the request/response logs before continuing.
@@ -89,7 +89,8 @@ When the testing is completed the script should be run to terminate the server a
 ```
 $ ./runtest.sh stopme
 ```
-The file testRequests.json can be edited to add or remove test cases.
+The file testRequests-vehicleData.json can be edited to add or remove test cases.
+The HIM Data profile is tested in the same way by the script runtest-data.sh, which makes the testClient read the file testRequests-data.json (the testClient CLI parameter "-i data"). It issues requests for the Driver example tree, whose nodes are of the types ro and rw.
 It is up to the operator to ensure that subscribe trigger conditions will be met by the simulated data that the feeder injects.
 This data can be modified in the tripdata.json file in the feederv3 directory.
 

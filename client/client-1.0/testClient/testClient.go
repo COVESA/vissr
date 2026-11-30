@@ -129,6 +129,70 @@ func retrieveRequest(jsonRequest map[string]interface{}) string {
 	return string(request)
 }
 
+// protocolIndex returns the index in doneChannel of the tester for a protocol, or -1 if it is unknown.
+func protocolIndex(protocol string) int {
+	switch protocol {
+	case "http":
+		return 0
+	case "ws":
+		return 1
+	case "mqtt":
+		return 2
+	case "grpc":
+		return 3
+	case "uds":
+		return 4
+	}
+	return -1
+}
+
+// startProtocolTester starts the tester for a protocol in a goroutine, which signals on the done
+// channel of the protocol when it is finished. It returns false, and starts nothing, if the
+// request file has no requests for the protocol.
+func startProtocolTester(protocol string) bool {
+	index := protocolIndex(protocol)
+	if index < 0 {
+		return false
+	}
+	switch protocol {
+	case "http":
+		if len(httpCommandList) > 0 {
+			go httpTesterRun(httpCommandList, doneChannel[index])
+			return true
+		}
+	case "ws":
+		if len(wsCommandList) > 0 {
+			go wsTesterRun(wsCommandList, doneChannel[index])
+			return true
+		}
+	case "mqtt":
+		if len(mqttCommandList) > 0 {
+			go mqttTesterRun(mqttCommandList, doneChannel[index])
+			return true
+		}
+	case "grpc":
+		if len(grpcCommandList) > 0 {
+			go grpcTesterRun(grpcCommandList, doneChannel[index])
+			return true
+		}
+	case "uds":
+		if len(udsCommandList) > 0 {
+			go udsTesterRun(udsCommandList, doneChannel[index])
+			return true
+		}
+	}
+	return false
+}
+
+// testDataFileName returns the name of the file with the requests to issue for an information type,
+// where vehicleData is the HIM VehicleData profile (VSS), and data the HIM Data profile.
+func testDataFileName(infoType string) string {
+	if infoType == "data" {
+		return "testRequests-data.json"
+	}
+	return "testRequests-vehicleData.json"
+}
+
 func createListFromFile(fname string) int {
 	data, err := os.ReadFile(fname)
 	if err != nil {
@@ -661,6 +725,8 @@ func main() {
 	// Create flags
 //	prot := parser.Selector("p", "protocol", []string{"http", "ws"}, &argparse.Options{Required: false,
 //		Help: "Protocol must be either http or websocket", Default: "ws"})
+	infoType := parser.Selector("i", "infoType", []string{"vehicleData", "data"}, &argparse.Options{Required: false,
+		Help: "Information type must be either vehicleData or data", Default: "vehicleData"})
 	maxEvnts := parser.Int("m", "maxEvents", &argparse.Options{Required: false, Help: "Max subscription events before unsubscribe", Default: 2})
 	logFile := parser.Flag("", "logfile", &argparse.Options{Required: false, Help: "outputs to logfile in ./logs folder"})
 	logLevel := parser.Selector("", "loglevel", []string{"trace", "debug", "info", "warn", "error", "fatal", "panic"}, &argparse.Options{
@@ -690,43 +756,21 @@ func main() {
 		doneChannel[i] = make(chan bool)
 	}
 
-	if createListFromFile("testRequests.json") == 0 {
-		fmt.Printf("Failed in creating list from testRequests.json")
+	testDataFile := testDataFileName(*infoType)
+	if createListFromFile(testDataFile) == 0 {
+		fmt.Printf("Failed in creating list from %s", testDataFile)
 		os.Exit(1)
 	}
 
 	time.Sleep(2 * time.Second)  //give the server a few secs to startup...
 
-	var protocolId int
-	for _, testedProtocols := range testedProtocols {
-		switch testedProtocols {
-		case "http":
-			if len(httpCommandList ) > 0 {
-				protocolId = 0
-				go httpTesterRun(httpCommandList, doneChannel[protocolId])
-			}
-		case "ws":
-			if len(wsCommandList ) > 0 {
-				protocolId = 1
-				go wsTesterRun(wsCommandList, doneChannel[protocolId])
-			}
-		case "mqtt":
-			if len(mqttCommandList ) > 0 {
-				protocolId = 2
-				go mqttTesterRun(mqttCommandList, doneChannel[protocolId])
-			}
-		case "grpc":
-			if len(grpcCommandList ) > 0 {
-				protocolId = 3
-				go grpcTesterRun(grpcCommandList, doneChannel[protocolId])
-			}
-		case "uds":
-			if len(udsCommandList ) > 0 {
-				protocolId = 4
-				go udsTesterRun(udsCommandList, doneChannel[protocolId])
-			}
+	for _, testedProtocol := range testedProtocols {
+		// A protocol that has no requests in the request file is skipped. Only a started tester
+		// sends on its done channel, so waiting for one that was not started would block forever.
+		if !startProtocolTester(testedProtocol) {
+			continue
 		}
-		ok := <- doneChannel[protocolId] // wait until each protocol tester is done
+		ok := <- doneChannel[protocolIndex(testedProtocol)] // wait until each protocol tester is done
 		waitForKey("Hit return key to continue:") // provide time to look at results before continue
 		if !ok {
 			break
