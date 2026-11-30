@@ -12,22 +12,22 @@
     <title>VISSR Build System :: COVESA VISSv2 Reference Implementation (vissr)</title>
 
     
-    <link href="/vissr/css/nucleus.css?1795538187" rel="stylesheet">
-    <link href="/vissr/css/fontawesome-all.min.css?1795538187" rel="stylesheet">
-    <link href="/vissr/css/hybrid.css?1795538187" rel="stylesheet">
-    <link href="/vissr/css/featherlight.min.css?1795538187" rel="stylesheet">
-    <link href="/vissr/css/perfect-scrollbar.min.css?1795538187" rel="stylesheet">
-    <link href="/vissr/css/auto-complete.css?1795538187" rel="stylesheet">
-    <link href="/vissr/css/atom-one-dark-reasonable.css?1795538187" rel="stylesheet">
-    <link href="/vissr/css/theme.css?1795538187" rel="stylesheet">
-    <link href="/vissr/css/tabs.css?1795538187" rel="stylesheet">
-    <link href="/vissr/css/hugo-theme.css?1795538187" rel="stylesheet">
+    <link href="/vissr/css/nucleus.css?1796041790" rel="stylesheet">
+    <link href="/vissr/css/fontawesome-all.min.css?1796041790" rel="stylesheet">
+    <link href="/vissr/css/hybrid.css?1796041790" rel="stylesheet">
+    <link href="/vissr/css/featherlight.min.css?1796041790" rel="stylesheet">
+    <link href="/vissr/css/perfect-scrollbar.min.css?1796041790" rel="stylesheet">
+    <link href="/vissr/css/auto-complete.css?1796041790" rel="stylesheet">
+    <link href="/vissr/css/atom-one-dark-reasonable.css?1796041790" rel="stylesheet">
+    <link href="/vissr/css/theme.css?1796041790" rel="stylesheet">
+    <link href="/vissr/css/tabs.css?1796041790" rel="stylesheet">
+    <link href="/vissr/css/hugo-theme.css?1796041790" rel="stylesheet">
     
-    <link href="/vissr/css/theme-blue.css?1795538187" rel="stylesheet">
+    <link href="/vissr/css/theme-blue.css?1796041790" rel="stylesheet">
     
     
 
-    <script src="/vissr/js/jquery-3.3.1.min.js?1795538187"></script>
+    <script src="/vissr/js/jquery-3.3.1.min.js?1796041790"></script>
 
     <style>
       :root #header + #content > #left > #rlblock_left{
@@ -60,14 +60,14 @@
     <span data-search-clear=""><i class="fas fa-times"></i></span>
 </div>
 
-<script type="text/javascript" src="/vissr/js/lunr.min.js?1795538187"></script>
-<script type="text/javascript" src="/vissr/js/auto-complete.js?1795538187"></script>
+<script type="text/javascript" src="/vissr/js/lunr.min.js?1796041790"></script>
+<script type="text/javascript" src="/vissr/js/auto-complete.js?1796041790"></script>
 <script type="text/javascript">
     
         var baseurl = "https:\/\/covesa.github.io\/vissr\/";
     
 </script>
-<script type="text/javascript" src="/vissr/js/search.js?1795538187"></script>
+<script type="text/javascript" src="/vissr/js/search.js?1796041790"></script>
 
     
   </div>
@@ -967,7 +967,7 @@ any commits to this repo.
 To test the &ldquo;VISSR tech stack&rdquo;, the server together with data store and feeder, the runtest.sh is available in the root directory.
 This bash script starts the server and the feedervx (x is the latest of existing feeder templates) in the background,
 and then the testClient is started in the terminal window.
-The testClient reads the testRequests.json file for the requests it will issue to the different transport protocols,
+The testClient reads the testRequests-vehicleData.json file for the requests it will issue to the different transport protocols,
 and then it prints the requests and the responses in the terminal window.
 After each set of test requests for the same transport protocol it will wait until the keyboard return key is received,
 allowing the operator to gett time to inspect the request/response logs before continuing.
@@ -986,7 +986,8 @@ This number is set in runTest.sh by the CLI parameter &ldquo;-m 4&rdquo;. Other 
 <pre tabindex="0"><code>$ ./runtest.sh startme
 </code></pre><p>When the testing is completed the script should be run to terminate the server and feeder processes, and the local MQTT broker:</p>
 <pre tabindex="0"><code>$ ./runtest.sh stopme
-</code></pre><p>The file testRequests.json can be edited to add or remove test cases.
+</code></pre><p>The file testRequests-vehicleData.json can be edited to add or remove test cases.
+The HIM Data profile is tested in the same way by the script runtest-data.sh, which makes the testClient read the file testRequests-data.json (the testClient CLI parameter &ldquo;-i data&rdquo;). It issues requests for the Driver example tree, whose nodes are of the types ro and rw.
 It is up to the operator to ensure that subscribe trigger conditions will be met by the simulated data that the feeder injects.
 This data can be modified in the tripdata.json file in the feederv3 directory.</p>
 <p>To get the VISSR stack running to enable testing using e. g. a client under development,
@@ -1575,19 +1576,19 @@ the remotiveLabs broker in the cloud.<a href="https://github.com/covesa/vissr/tr
     <div style="left: -1000px; overflow: scroll; position: absolute; top: -1000px; border: none; box-sizing: content-box; height: 200px; margin: 0px; padding: 0px; width: 200px;">
       <div style="border: none; box-sizing: content-box; height: 200px; margin: 0px; padding: 0px; width: 200px;"></div>
     </div>
-    <script src="/vissr/js/clipboard.min.js?1795538187"></script>
-    <script src="/vissr/js/perfect-scrollbar.min.js?1795538187"></script>
-    <script src="/vissr/js/perfect-scrollbar.jquery.min.js?1795538187"></script>
-    <script src="/vissr/js/jquery.sticky.js?1795538187"></script>
-    <script src="/vissr/js/featherlight.min.js?1795538187"></script>
-    <script src="/vissr/js/highlight.pack.js?1795538187"></script>
+    <script src="/vissr/js/clipboard.min.js?1796041790"></script>
+    <script src="/vissr/js/perfect-scrollbar.min.js?1796041790"></script>
+    <script src="/vissr/js/perfect-scrollbar.jquery.min.js?1796041790"></script>
+    <script src="/vissr/js/jquery.sticky.js?1796041790"></script>
+    <script src="/vissr/js/featherlight.min.js?1796041790"></script>
+    <script src="/vissr/js/highlight.pack.js?1796041790"></script>
     <script>hljs.initHighlightingOnLoad();</script>
-    <script src="/vissr/js/modernizr.custom-3.6.0.js?1795538187"></script>
-    <script src="/vissr/js/learn.js?1795538187"></script>
-    <script src="/vissr/js/hugo-learn.js?1795538187"></script>
+    <script src="/vissr/js/modernizr.custom-3.6.0.js?1796041790"></script>
+    <script src="/vissr/js/learn.js?1796041790"></script>
+    <script src="/vissr/js/hugo-learn.js?1796041790"></script>
     
         
-            <script src="/vissr/mermaid/mermaid.js?1795538187"></script>
+            <script src="/vissr/mermaid/mermaid.js?1796041790"></script>
         
         <script>
             mermaid.initialize({ startOnLoad: true });
