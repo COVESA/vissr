@@ -1,0 +1,74 @@
+# Copyright (c) 2026 Contributors to COVESA
+#
+# This program and the accompanying materials are made available under the
+# terms of the Mozilla Public License 2.0 which is available at
+# https://www.mozilla.org/en-US/MPL/2.0/
+#
+# SPDX-License-Identifier: MPL-2.0
+
+#
+# An example of a tree that uses the HIM Data profile, see
+# https://covesa.github.io/hierarchical_information_model/#him-data-profile
+#
+# The Data profile is identical to the VehicleData profile (VSS) except that the node types
+# attribute and sensor are named 'ro' (read-only), and the node type actuator is named 'rw' (read-write).
+# This makes it suitable for domains that are not technically oriented, here the data of a driver.
+#
+# The tree is added to the forest managed by the server by a HIM.Driver block in the viss.him file,
+# whose 'domain' must end with '.Data' for the tree to be recognized as a Data profile tree.
+#
+# Generate the binary file with the HIM version of the vss-tools:
+#   vspec --profile data export binary -s DataSpecification-example.vspec -u units.yaml -q quantities.yaml -o DataSpecification-example.binary
+# The --profile data option makes the tool validate the tree against the Data rule set (ro/rw).
+#
+
+Driver:
+  type: branch
+  description: Data about the driver.
+
+Driver.Name:
+  type: ro
+  datatype: string
+  default: "Unknown"
+  description: The name of the driver.
+
+Driver.Preferences:
+  type: branch
+  description: The driver preferences.
+
+Driver.Preferences.Language:
+  type: rw
+  datatype: string
+  allowed: ["en", "sv", "de"]
+  default: "en"
+  description: Preferred language of the user interfaces.
+
+Driver.Preferences.Units:
+  type: rw
+  datatype: string
+  allowed: ["metric", "imperial"]
+  default: "metric"
+  description: Preferred unit system.
+
+Driver.Preferences.SeatMemorySlot:
+  type: rw
+  datatype: uint8
+  min: 1
+  max: 3
+  default: 1
+  description: The seat memory slot that is activated for this driver.
+
+Driver.Emergency:
+  type: branch
+  description: Emergency related data.
+
+Driver.Emergency.ContactPhone:
+  type: rw
+  datatype: string
+  description: Phone number to call in case of an emergency.
+
+Driver.Emergency.BloodType:
+  type: ro
+  datatype: string
+  allowed: ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+  description: The blood type of the driver.

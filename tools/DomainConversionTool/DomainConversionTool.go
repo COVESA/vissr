@@ -686,10 +686,13 @@ func getConversionTypeForLinear(nbdUnit string, sbdUnit string) int {
 }
 
 func getTypeIndex(VSStype string) int8 { //TODO: use it when writing the struct array
+	// The HIM Data profile node types ro and rw correspond to sensor/attribute and actuator
+	// respectively, see the Profiles chapter of the VISSv3.3 Core specification.
+	// ro cannot be told apart as sensor or attribute, it is mapped to sensor.
 	switch VSStype {
-	case "sensor":
+	case "sensor", "ro":
 		return 0
-	case "actuator":
+	case "actuator", "rw":
 		return 1
 	case "attribute":
 		return 2

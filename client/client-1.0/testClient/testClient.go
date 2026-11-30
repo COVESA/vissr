@@ -129,6 +129,15 @@ func retrieveRequest(jsonRequest map[string]interface{}) string {
 	return string(request)
 }
 
+// testDataFileName returns the name of the file with the requests to issue for an information type,
+// where vehicleData is the HIM VehicleData profile (VSS), and data the HIM Data profile.
+func testDataFileName(infoType string) string {
+	if infoType == "data" {
+		return "testRequests-data.json"
+	}
+	return "testRequests-vehicleData.json"
+}
+
 func createListFromFile(fname string) int {
 	data, err := os.ReadFile(fname)
 	if err != nil {
@@ -661,6 +670,8 @@ func main() {
 	// Create flags
 //	prot := parser.Selector("p", "protocol", []string{"http", "ws"}, &argparse.Options{Required: false,
 //		Help: "Protocol must be either http or websocket", Default: "ws"})
+	infoType := parser.Selector("i", "infoType", []string{"vehicleData", "data"}, &argparse.Options{Required: false,
+		Help: "Information type must be either vehicleData or data", Default: "vehicleData"})
 	maxEvnts := parser.Int("m", "maxEvents", &argparse.Options{Required: false, Help: "Max subscription events before unsubscribe", Default: 2})
 	logFile := parser.Flag("", "logfile", &argparse.Options{Required: false, Help: "outputs to logfile in ./logs folder"})
 	logLevel := parser.Selector("", "loglevel", []string{"trace", "debug", "info", "warn", "error", "fatal", "panic"}, &argparse.Options{
@@ -690,8 +701,9 @@ func main() {
 		doneChannel[i] = make(chan bool)
 	}
 
-	if createListFromFile("testRequests.json") == 0 {
-		fmt.Printf("Failed in creating list from testRequests.json")
+	testDataFile := testDataFileName(*infoType)
+	if createListFromFile(testDataFile) == 0 {
+		fmt.Printf("Failed in creating list from %s", testDataFile)
 		os.Exit(1)
 	}
 

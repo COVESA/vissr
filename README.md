@@ -12,12 +12,21 @@ Peter Winzell - Volvo Cars
 
 # COVESA VISS Reference Implementation - VISSR 
 This project provides a reference implementation of the released [COVESA VISSv2.0 specification](https://github.com/COVESA/vehicle-information-service-specification/releases/tag/v2.0) on the v2.0 branch,
-the master branch contains reference implementations of the [VISSv3.0 and the subsequent VISSv3.1](https://github.com/COVESA/vissr/releases/tag/v3.1.0) specifications.
+the master branch contains reference implementations of the [VISSv3.0 and the subsequent VISSv3.1](https://github.com/COVESA/vissr/releases/tag/v3.1.0) specifications,
+and of the [VISSv3.3](https://github.com/COVESA/vehicle-information-service-specification/releases/tag/v3.3) specification (see below).
 The v3.2 branch contains a reference implementation of the [released VISSv3.2](https://github.com/COVESA/vehicle-information-service-specification/releases/tag/v3.2) specification.
 
 # Tutorial
 A tutorial can be found <a href="https://covesa.github.io/vissr/">here</a>.
 
+## VISSv3.3 new features
+* Support for the HIM Data profile, see the Profiles chapter of the VISSv3.3 Core specification.
+  * The Data profile is identical to the VehicleData profile except that the node types attribute and sensor are named `ro` (read-only), and actuator is named `rw` (read-write). A tree that has a domain ending with `.Data` in the viss.him file is a Data profile tree. The binary tree is generated with the HIM version of the vss-tools, using the option `vspec --profile data export binary`.
+  * A server may manage trees of both profiles at the same time, and one request may address signals in trees of both profiles (multiple tree addressability Read, multiple data Update). Only `rw` nodes (`actuator` in the VehicleData profile) can be updated, and the metadata of a Data profile tree presents the node types as `ro`/`rw`.
+  * The example tree resources/DataSpecification-example.vspec (the `Driver` tree) is included in the default viss.him. The testClient issues requests for it when started with `-i data`, see `runtest-data.sh`.
+  * The node type handling is done by the functions in utils/nodetypes.go, e.g. `IsWritableType`. Code that needs to know if a node can be written to shall use them instead of comparing with `ACTUATOR`.
+* Multiple data Update and multiple tree addressability Read over HTTP, see the HTTPS section of the VISSv3.3 Transport specification. The wildcard restriction of the multiple tree addressability Read, and the JSON schema, are aligned with the specification.
+* `Server.Support.Profile` in the Server tree lists the supported profiles, here `vehicledata` and `data`.
 ## VISSv3.2 new features
 * Multi-signal Get/Set: a single "get" or "set" request can now address an array of signals (potentially spanning multiple HIM trees) via a top-level "data" field, instead of the single "path" field.
   * Get: `{"action":"get","data":["Vehicle.Speed","Trailer1.Cargo.Hold1.Temperature"],"requestId":"1"}`
@@ -68,15 +77,17 @@ A tutorial can be found <a href="https://covesa.github.io/vissr/">here</a>.
 * Tool for realizing a data mapping between the "VSS domain" and the vehicle "native" domain (e.g. between VSS and CAN data).
 
 ## Quick start
-Two shell scripts are available for a quick start of trying out the VISSR tech stack.
+Three shell scripts are available for a quick start of trying out the VISSR tech stack.
 System dependencies such as having a Go build system installed must first be fulfilled.
 * runtest.sh: This script builds and runs the server and the feederv3 simulating some signals,
 then it runs the testclient and displays its request messages and the associated response messages.
+The testclient issues the requests in the file testRequests-vehicleData.json, i.e. this tests the VehicleData profile.
+* runtest-data.sh: The same as runtest.sh, but the testclient issues the requests in the file testRequests-data.json to test the Data profile.
 * runstack.sh: This script builds and runs the server and the feederv3 simulating some signals,
 enabling any client implementation to connect to the server.
 
-Both scripts start a local Mosquitto MQTT broker in a Docker container (so Docker must be installed),
-and `./runtest.sh stopme` / `./runstack.sh stopme` stop it again.
+The scripts start a local Mosquitto MQTT broker in a Docker container (so Docker must be installed),
+and `stopme` stops it again, e.g. `./runtest.sh stopme`.
 To use the public test.mosquitto.org broker instead, set the MQTT_BROKER_ADDR environment variable,
 e.g. `MQTT_BROKER_ADDR=test.mosquitto.org ./runtest.sh startme`.
 
