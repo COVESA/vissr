@@ -1045,6 +1045,7 @@ func configureDefault(udsConn net.Conn) {
 
 func decodeFeederRegRequest(request []byte, regIndex string) FeederRegElem {  // {"action": "reg"/"dereg", "name": "xxxx"}
 	var feederRegElem FeederRegElem
+	feederRegElem.ChannelIndex = -1 // no channel slot until connectToFeeder allocates one (southbound API D7)
 	var reqMap map[string]interface{}
 	err := json.Unmarshal(request, &reqMap)
 	if err != nil || reqMap == nil {
@@ -1066,6 +1067,28 @@ func decodeFeederRegRequest(request []byte, regIndex string) FeederRegElem {  //
 		}
 	}
 	return feederRegElem
+}
+
+// processFeederRegRequest decides what to respond to a request on the registration socket
+// (southbound API section 5.3) and what, if anything, the service manager shall do with it.
+// feederNameList holds the names of the registered feeders. The returned element has the
+// InfoType "error" if the request was rejected, and then nothing is to be done with it.
+func processFeederRegRequest(request []byte, regIndex string, feederNameList []string) (string, FeederRegElem) {
+	feederRegElem := decodeFeederRegRequest(request, regIndex)
+	switch {
+	case feederRegElem.InfoType == "error":
+	case feederRegElem.InfoType == "dereg":
+		// a name that is not registered is not an error
+		return `{"action": "dereg", "name": ` + jsonString(feederRegElem.Name) + `}`, feederRegElem
+	case feederNameClash(feederNameList, feederRegElem.Name): // D9: a clash is rejected, not just reported
+		utils.Error.Printf("processFeederRegRequest:Feeder name %s is already registered", feederRegElem.Name)
+	case len(feederNameList) >= MAXFEEDERS: // D7: no channel slot left
+		utils.Error.Printf("processFeederRegRequest:Max number of feeders (%d) reached", MAXFEEDERS)
+	default:
+		return `{"action": "reg", "name": ` + jsonString(feederRegElem.Name) + `, "sockfile": ` + jsonString(feederRegElem.SockFile) + `}`, feederRegElem
+	}
+	feederRegElem.InfoType = "error"
+	return `{"action": "error"}`, feederRegElem
 }
 
 func initFeederRegServer(feederRegChan chan FeederRegElem) {
@@ -1093,24 +1116,10 @@ func initFeederRegServer(feederRegChan chan FeederRegElem) {
 				feederRegElem.InfoType = "error"
 			} else {
 				utils.Info.Printf("initFeederRegServer:Request from feeder: %s", string(buf[:n]))
-				if n > 512 {
-					utils.Error.Printf("initFeederRegServer:Max message size of 512 chars exceeded. Request dropped")
-					feederRegElem.InfoType = "error"
-				} else {
-					feederRegElem = decodeFeederRegRequest(buf[:n], strconv.Itoa(regIndex))
-					regIndex++
-				}
-utils.Info.Printf("initFeederRegServer:feederRegElem.InfoType=%s, feederRegElem.Name=%s", feederRegElem.InfoType, feederRegElem.Name)
 				var response string
-				if feederRegElem.InfoType != "error" && (feederRegElem.InfoType == "dereg" || !feederNameClash(feederNameList, feederRegElem.Name)) {
-					if feederRegElem.InfoType == "dereg" {
-						response = `{"action": "dereg"` + `, "name": ` + feederRegElem.Name + "}"
-					} else {
-						response = `{"action": "reg"` + `, "name": "` + feederRegElem.Name + `", "sockfile": "` + feederRegElem.SockFile + `"}`
-					}
-				} else {
-					response = `{"action": "error"}`
-				}
+				response, feederRegElem = processFeederRegRequest(buf[:n], strconv.Itoa(regIndex), feederNameList)
+				regIndex++
+				utils.Info.Printf("initFeederRegServer:feederRegElem.InfoType=%s, feederRegElem.Name=%s", feederRegElem.InfoType, feederRegElem.Name)
 				_, err := conn.Write([]byte(response))
 				if err != nil {
 					utils.Error.Printf("initFeederRegServer:Write failed, err = %s", err)

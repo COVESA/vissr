@@ -13,7 +13,10 @@ package serviceMgr
 
 import (
 	"bufio"
+	"encoding/json"
 	"net"
+	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -124,5 +127,105 @@ func TestSubscribe_UnacknowledgedSubscribesGiveUpAfterTheLimit(t *testing.T) {
 	}
 	if notif != "not-supported" {
 		t.Errorf("state = %q; want not-supported", notif)
+	}
+}
+
+// --- Registration (southbound API section 5.3) ---
+
+func regRequest(action, name string) []byte {
+	return []byte(`{"action": "` + action + `", "name": "` + name + `"}`)
+}
+
+// D10: every response is valid JSON, also the one to a deregistration.
+func TestRegistration_ResponsesAreValidJson(t *testing.T) {
+	cases := map[string][]byte{
+		"reg":          regRequest("reg", "VehicleFeeder"),
+		"dereg":        regRequest("dereg", "VehicleFeeder"),
+		"dereg other":  regRequest("dereg", "Nobody"),
+		"quote name":   regRequest("reg", `a\"b`),
+		"bad json":     []byte(`not json`),
+		"bad action":   regRequest("foo", "x"),
+		"missing name": []byte(`{"action": "reg"}`),
+	}
+	for name, req := range cases {
+		resp, _ := processFeederRegRequest(req, "1", []string{"VehicleFeeder"})
+		if !json.Valid([]byte(resp)) {
+			t.Errorf("%s: response is not valid JSON: %s", name, resp)
+		}
+	}
+	resp, _ := processFeederRegRequest(regRequest("dereg", "VehicleFeeder"), "1", nil)
+	if resp != `{"action": "dereg", "name": "VehicleFeeder"}` {
+		t.Errorf("dereg response = %s", resp)
+	}
+	resp, elem := processFeederRegRequest(regRequest("reg", "VehicleFeeder"), "7", nil)
+	if resp != `{"action": "reg", "name": "VehicleFeeder", "sockfile": "`+FEEDER_REG_DIR+`feederReg7.sock"}` || elem.InfoType != "Data" {
+		t.Errorf("reg response = %s, element = %+v", resp, elem)
+	}
+}
+
+// D9: a name that is registered is rejected, and the server then does nothing with the request.
+func TestRegistration_NameClashIsRejected(t *testing.T) {
+	resp, elem := processFeederRegRequest(regRequest("reg", "A"), "2", []string{"A"})
+	if resp != `{"action": "error"}` {
+		t.Errorf("response = %s; want the error response", resp)
+	}
+	if elem.InfoType != "error" {
+		t.Errorf("InfoType = %q; a rejected request must not be forwarded to the service manager", elem.InfoType)
+	}
+}
+
+// D7: the number of feeders is limited to what the server has channels for.
+func TestRegistration_MaxFeedersIsEnforced(t *testing.T) {
+	var names []string
+	for i := 0; i < MAXFEEDERS; i++ {
+		names = append(names, "F"+strconv.Itoa(i))
+	}
+	resp, elem := processFeederRegRequest(regRequest("reg", "OneTooMany"), "9", names)
+	if resp != `{"action": "error"}` || elem.InfoType != "error" {
+		t.Errorf("registration beyond the limit: response = %s, InfoType = %q", resp, elem.InfoType)
+	}
+	if resp, _ = processFeederRegRequest(regRequest("dereg", "F0"), "9", names); resp == `{"action": "error"}` {
+		t.Errorf("deregistration must be possible when the limit is reached")
+	}
+}
+
+// D7: each connected feeder gets its own channel slot, so the limit and the retry logic work.
+func TestRegistration_EachFeederGetsItsOwnChannelSlot(t *testing.T) {
+	resetFeederGlobals()
+	dir, err := os.MkdirTemp("", "vf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	seen := map[int]bool{}
+	for i := 0; i < MAXFEEDERS; i++ {
+		sock := filepath.Join(dir, "f"+strconv.Itoa(i)+".sock")
+		l, err := net.Listen("unix", sock)
+		if err != nil {
+			t.Skip("unix sockets are not available: ", err)
+		}
+		defer l.Close()
+		go func() {
+			if c, err := l.Accept(); err == nil {
+				defer c.Close()
+				time.Sleep(time.Second)
+			}
+		}()
+		elem := decodeFeederRegRequest(regRequest("reg", "F"+strconv.Itoa(i)), strconv.Itoa(i))
+		elem.SockFile = sock
+		connectToFeeder(&elem)
+		updateFeederRegList(elem)
+		if elem.Conn == nil || elem.ChannelIndex < 0 {
+			t.Fatalf("feeder %d: conn=%v channel index=%d", i, elem.Conn != nil, elem.ChannelIndex)
+		}
+		if seen[elem.ChannelIndex] {
+			t.Fatalf("feeder %d got channel slot %d, which another feeder has", i, elem.ChannelIndex)
+		}
+		seen[elem.ChannelIndex] = true
+	}
+	for i := range feederRegList {
+		if feederRegList[i].Conn != nil {
+			feederRegList[i].Conn.Close()
+		}
 	}
 }
