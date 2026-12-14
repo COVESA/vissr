@@ -293,3 +293,133 @@ func TestEndedSubscriptions_NoFeederInterfaceDoesNotBlock(t *testing.T) {
 		t.Fatal("blocked")
 	}
 }
+
+// --- Range and change filters with several paths (southbound API 7.3, D18) ---
+
+// pathBackend is a state storage where each path has its own datapoint.
+type pathBackend struct{ dp map[string]string }
+
+func (p *pathBackend) Get(path string) string {
+	if v, ok := p.dp[path]; ok {
+		return `{"value":"` + v + `", "ts":"2026-12-14T10:00:00.000Z"}`
+	}
+	return `{"value":"viss-inline:Data-not-available", "ts":"2026-12-14T10:00:00.000Z"}`
+}
+func (p *pathBackend) Set(path, value string) string { return "" }
+
+func twoPathSubscription(filterType, parameter string) SubscriptionState {
+	return SubscriptionState{
+		SubscriptionId: 1,
+		RouterId:       "1?1",
+		Path:           []string{"Vehicle.A", "Vehicle.B"},
+		FilterList:     []utils.FilterObject{{Type: filterType, Parameter: parameter}},
+	}
+}
+
+func withPathBackend(t *testing.T, dp map[string]string) *pathBackend {
+	t.Helper()
+	saved := stateBackend
+	t.Cleanup(func() { stateBackend = saved })
+	b := &pathBackend{dp: dp}
+	stateBackend = b
+	return b
+}
+
+func notifications(ch chan map[string]interface{}) int {
+	n := 0
+	for {
+		select {
+		case <-ch:
+			n++
+		default:
+			return n
+		}
+	}
+}
+
+// A trigger for the second path of a change subscription gives a notification.
+func TestChangeFilter_TriggerForNonFirstPathIsEvaluated(t *testing.T) {
+	b := withPathBackend(t, map[string]string{"Vehicle.A": "1", "Vehicle.B": "1"})
+	backendChan := make(chan map[string]interface{}, 8)
+	sub := twoPathSubscription("change", `{"logic-op":"ne", "diff":"0"}`)
+	// as handleServiceSubscribe does
+	sub.LatestDataPoint = getVehicleData("Vehicle.A")
+	sub.LatestDataPoints = map[string]string{"Vehicle.A": sub.LatestDataPoint, "Vehicle.B": getVehicleData("Vehicle.B")}
+	list := []SubscriptionState{sub}
+
+	b.dp["Vehicle.B"] = "2"
+	list = checkRCFilterAndIssueMessages("Vehicle.B", list, backendChan)
+	if got := notifications(backendChan); got != 1 {
+		t.Fatalf("notifications after a change of the second path = %d; want 1", got)
+	}
+	// no change since last time: no notification
+	list = checkRCFilterAndIssueMessages("Vehicle.B", list, backendChan)
+	if got := notifications(backendChan); got != 0 {
+		t.Errorf("notifications without a change = %d; want 0", got)
+	}
+	// the first path still works, and is not confused by the other path's baseline
+	b.dp["Vehicle.A"] = "5"
+	checkRCFilterAndIssueMessages("Vehicle.A", list, backendChan)
+	if got := notifications(backendChan); got != 1 {
+		t.Errorf("notifications after a change of the first path = %d; want 1", got)
+	}
+}
+
+// Polling (no triggered path) looks at all paths of the subscription.
+func TestChangeFilter_PollingEvaluatesAllPaths(t *testing.T) {
+	b := withPathBackend(t, map[string]string{"Vehicle.A": "1", "Vehicle.B": "1"})
+	backendChan := make(chan map[string]interface{}, 8)
+	sub := twoPathSubscription("change", `{"logic-op":"ne", "diff":"0"}`)
+	sub.LatestDataPoint = getVehicleData("Vehicle.A")
+	sub.LatestDataPoints = map[string]string{"Vehicle.A": sub.LatestDataPoint, "Vehicle.B": getVehicleData("Vehicle.B")}
+	list := []SubscriptionState{sub}
+	b.dp["Vehicle.B"] = "9"
+	checkRCFilterAndIssueMessages("", list, backendChan)
+	if got := notifications(backendChan); got != 1 {
+		t.Errorf("notifications = %d; want 1", got)
+	}
+}
+
+// A trigger for a path that is not in the subscription is ignored.
+func TestChangeFilter_TriggerForOtherPathIsIgnored(t *testing.T) {
+	b := withPathBackend(t, map[string]string{"Vehicle.A": "1", "Vehicle.B": "1"})
+	backendChan := make(chan map[string]interface{}, 8)
+	sub := twoPathSubscription("change", `{"logic-op":"ne", "diff":"0"}`)
+	sub.LatestDataPoint = getVehicleData("Vehicle.A")
+	sub.LatestDataPoints = map[string]string{"Vehicle.A": sub.LatestDataPoint, "Vehicle.B": getVehicleData("Vehicle.B")}
+	b.dp["Vehicle.B"] = "2"
+	checkRCFilterAndIssueMessages("Vehicle.Other", []SubscriptionState{sub}, backendChan)
+	if got := notifications(backendChan); got != 0 {
+		t.Errorf("notifications = %d; want 0", got)
+	}
+}
+
+func TestRangeFilter_TriggerForNonFirstPathIsEvaluated(t *testing.T) {
+	withPathBackend(t, map[string]string{"Vehicle.A": "1", "Vehicle.B": "50"})
+	backendChan := make(chan map[string]interface{}, 8)
+	sub := twoPathSubscription("range", `{"logic-op":"gt", "boundary":"10"}`)
+	sub.LatestDataPoint = getVehicleData("Vehicle.A")
+	checkRCFilterAndIssueMessages("Vehicle.B", []SubscriptionState{sub}, backendChan)
+	if got := notifications(backendChan); got != 1 {
+		t.Errorf("notifications = %d; want 1 for Vehicle.B above the boundary", got)
+	}
+}
+
+// Subscriptions created without the per-path baseline (e.g. a test or an older path) still work.
+func TestChangeFilter_SingleFirstPathWithoutBaselineMapStillWorks(t *testing.T) {
+	b := withPathBackend(t, map[string]string{"Vehicle.A": "1"})
+	backendChan := make(chan map[string]interface{}, 8)
+	sub := SubscriptionState{SubscriptionId: 1, RouterId: "1?1", Path: []string{"Vehicle.A"},
+		FilterList: []utils.FilterObject{{Type: "change", Parameter: `{"logic-op":"ne", "diff":"0"}`}}}
+	sub.LatestDataPoint = getVehicleData("Vehicle.A")
+	list := []SubscriptionState{sub}
+	b.dp["Vehicle.A"] = "2"
+	list = checkRCFilterAndIssueMessages("Vehicle.A", list, backendChan)
+	if got := notifications(backendChan); got != 1 {
+		t.Errorf("notifications = %d; want 1", got)
+	}
+	checkRCFilterAndIssueMessages("Vehicle.A", list, backendChan)
+	if got := notifications(backendChan); got != 0 {
+		t.Errorf("second evaluation without a change gave %d notifications", got)
+	}
+}

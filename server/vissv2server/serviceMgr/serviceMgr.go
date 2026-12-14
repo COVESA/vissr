@@ -43,7 +43,8 @@ type SubscriptionState struct {
 	RouterId            string
 	Path                []string
 	FilterList          []utils.FilterObject
-	LatestDataPoint     string
+	LatestDataPoint     string            // latest datapoint of Path[0]
+	LatestDataPoints    map[string]string // latest datapoint of each path, the baseline of the change filter (southbound API 7.3, D18)
 	GatingId            string
 }
 
@@ -1721,6 +1722,10 @@ func handleServiceSubscribe(
 		subscriptionState.GatingId = gatingId
 	}
 	subscriptionState.LatestDataPoint = getVehicleData(subscriptionState.Path[0])
+	subscriptionState.LatestDataPoints = map[string]string{subscriptionState.Path[0]: subscriptionState.LatestDataPoint}
+	for _, p := range subscriptionState.Path[1:] {
+		subscriptionState.LatestDataPoints[p] = getVehicleData(p)
+	}
 	subscriptionList = append(subscriptionList, subscriptionState)
 	responseMap["subscriptionId"] = strconv.Itoa(subscriptionId)
 	subscriptionList = activateIfIntervalOrCL(subscriptionState.FilterList, subscriptionChan, clChannel, subscriptionId, subscriptionState.Path, subscriptionList)
@@ -2142,19 +2147,37 @@ func checkRCFilterAndIssueMessages(triggeredPath string, subscriptionList []Subs
 		if len(subscriptionList[i].Path) == 0 {
 			continue
 		}
-		if len(triggeredPath) == 0 || triggeredPath == subscriptionList[i].Path[0] {
-			doTrigger, triggerDataPoint := checkRangeChangeFilter(subscriptionList[i].FilterList, subscriptionList[i].LatestDataPoint, subscriptionList[i].Path[0])
-			subscriptionList[i].LatestDataPoint = triggerDataPoint
-			if doTrigger == true {
-				subscriptionState := subscriptionList[i]
-				var subscriptionMap = make(map[string]interface{})
-				subscriptionMap["action"] = "subscription"
-				subscriptionMap["ts"] = utils.GetRfcTime()
-				subscriptionMap["subscriptionId"] = strconv.Itoa(subscriptionState.SubscriptionId)
-				subscriptionMap["RouterId"] = subscriptionState.RouterId
-				subscriptionMap["data"] = getDataPackMap(subscriptionList[i].Path)["dpack"]
-				backendChan <- subscriptionMap
+		// Every path of the subscription is evaluated, not only the first one (D18). A trigger
+		// concerns one path, polling (empty triggeredPath) all of them. The subscription is
+		// triggered if any evaluated path satisfies the filter, the notification has all paths.
+		doTrigger := false
+		for j, path := range subscriptionList[i].Path {
+			if len(triggeredPath) != 0 && triggeredPath != path {
+				continue
 			}
+			latest := subscriptionList[i].LatestDataPoints[path]
+			if j == 0 && latest == "" {
+				latest = subscriptionList[i].LatestDataPoint
+			}
+			pathTrigger, triggerDataPoint := checkRangeChangeFilter(subscriptionList[i].FilterList, latest, path)
+			if j == 0 {
+				subscriptionList[i].LatestDataPoint = triggerDataPoint
+			}
+			if subscriptionList[i].LatestDataPoints == nil {
+				subscriptionList[i].LatestDataPoints = make(map[string]string)
+			}
+			subscriptionList[i].LatestDataPoints[path] = triggerDataPoint
+			doTrigger = doTrigger || pathTrigger
+		}
+		if doTrigger {
+			subscriptionState := subscriptionList[i]
+			var subscriptionMap = make(map[string]interface{})
+			subscriptionMap["action"] = "subscription"
+			subscriptionMap["ts"] = utils.GetRfcTime()
+			subscriptionMap["subscriptionId"] = strconv.Itoa(subscriptionState.SubscriptionId)
+			subscriptionMap["RouterId"] = subscriptionState.RouterId
+			subscriptionMap["data"] = getDataPackMap(subscriptionList[i].Path)["dpack"]
+			backendChan <- subscriptionMap
 		}
 	}
 	return subscriptionList
