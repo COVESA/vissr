@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Version** | 1.0.1 |
-| **Status** | Draft, derived from the VISSR reference implementation (release v3.3.0), with the deviations D2-D4, D6, D7, D9-D12 and D14-D18 of that release corrected, see [Annex B](#annex-b-implementation-notes-and-known-deviations-in-v330-informative) |
+| **Status** | Draft, derived from the VISSR reference implementation (release v3.3.0), with the deviations D2-D4, D6, D7, D9-D12 and D14-D18 of that release corrected, and D13 corrected for all state storages but Apache IoTDB, see [Annex B](#annex-b-implementation-notes-and-known-deviations-in-v330-informative) |
 | **Copyright** | (C) 2026 Ford Motor Company. Licensed under the license in the LICENSE file of this repository. |
 
 ## Contents
@@ -240,10 +240,11 @@ The following in-line errors are used on the southbound side.
 | Value | Written by | Meaning |
 |-------|-----------|---------|
 | `viss-inline:Data-not-available` | server (as the result of a Get) | The state storage has no datapoint for the path. |
+| `viss-inline:Database-error` | server (as the result of a Get) | The state storage could not be accessed, e.g. the connection is lost or the query failed. |
 | `viss-inline:Data-conversion-failed` | feeder (to the state storage) | A datapoint was received, but could not be converted between the vehicle and VSS domains. |
 
 The prefix `viss-inline:` MUST NOT be used in any ordinary value.
-`viss-inline:Data-conversion-failed` is a VISSR extension of the convention, it is not defined by the VISS specification.
+`viss-inline:Data-conversion-failed` and `viss-inline:Database-error` are VISSR extensions of the convention, they are not defined by the VISS specification.
 A server MUST pass an in-line error value on to the client as it is, and MUST treat a datapoint with an in-line error
 value as having no usable value in any filter evaluation.
 
@@ -303,8 +304,8 @@ The result MUST be a JSON object string of the form `{"value":"...", "ts":"..."}
 as the server passes it on to the client.
 - If the state storage has no datapoint for the path, `Get` MUST return a datapoint whose `value` is
   `viss-inline:Data-not-available`, and whose `ts` is the current time.
-- If the state storage cannot be accessed, `Get` MUST return a datapoint whose `value` indicates an error.
-  The exact value is implementation defined in 1.0.0 (see [B.2](#b2-known-deviations-from-the-specified-behavior), D13).
+- If the state storage cannot be accessed, `Get` MUST return a datapoint whose `value` is
+  `viss-inline:Database-error`, and whose `ts` is the current time. The Apache IoTDB adapter does not comply, see [B.2](#b2-known-deviations-from-the-specified-behavior), D13.
 - `Get` MUST NOT fail by other means than these (no exceptions or empty result) and it MUST NOT block for long.
   The server calls it from its single service manager loop, for every client Get, and for every evaluation of a
   subscription, so a slow state storage delays all clients.
@@ -1016,6 +1017,7 @@ says what is intended, and the implementation is described here. They have been 
 Those marked *(tested)* have also been reproduced by a test of the functions concerned.
 
 The deviations D2-D4, D6, D7, D9-D12 and D14-D18 were found in release v3.3.0 and are corrected, see [B.2.2](#b22-corrected-deviations).
+D13 is corrected for Redis, Memcached and SQLite, and remains for Apache IoTDB.
 The ones that remain are described below. They are known and accepted, their numbers are kept as they are referred to in discussions.
 
 #### B.2.1 Remaining deviations
@@ -1025,7 +1027,7 @@ The ones that remain are described below. They are known and accepted, their num
 | D1 | [4.2](#42-abstraction-in-the-server), [4.3](#43-data-model) | `Set` of the SQLite adapter does not deliver the request to the feeder. It writes the *desired* columns `d_value`/`d_ts` of the table, which no feeder in the repository reads. The IoTDB adapter inserts the value into IoTDB directly. Set requests therefore have no effect on a vehicle with these two state storages. Redis and Memcached follow the specification. |
 | D5 | [7.5](#75-lifecycle) | A feeder that registers after a subscription was created gets no `subscribe` for the paths of it. |
 | D8 | [5.5](#55-connection) | The delay before the server connects is a fixed 3 seconds, and the server tries once. The feeder template accepts one connection only. |
-| D13 | [4.2](#42-abstraction-in-the-server) | The values for a state storage that cannot be read are `Data-error` (SQLite) and `Database-error` (Redis, Memcached), without the prefix `viss-inline:`. IoTDB returns an empty value and an empty `ts` for a signal without data, and the `ts` it returns is the text of the IoTDB timestamp column, which is not in the format of [section 3.3](#33-datapoint). |
+| D13 | [4.2](#42-abstraction-in-the-server) | The Apache IoTDB adapter does not follow the `Get` rules of section 4.2. If the query fails it returns `viss-inline:Data-not-available`, not `viss-inline:Database-error`, so an inaccessible database cannot be told from a signal without data. For a signal that has no data it returns an empty `value` and an empty `ts`, instead of `viss-inline:Data-not-available` and the current time, and the `ts` it returns for a signal that has data is the text of the IoTDB timestamp column, which is not in the format of [section 3.3](#33-datapoint). The other adapters (Redis, Memcached, SQLite) comply. |
 
 #### B.2.2 Corrected deviations
 
@@ -1043,6 +1045,7 @@ The specification text already described the intended behavior, so these are cha
 | D10 | [5.3](#53-messages) | The deregistration response had the name unquoted, which is not valid JSON. | The name is quoted, and all names in responses are JSON encoded. |
 | D11 | [6.4](#64-server-to-feeder-trigger-requests-and-acknowledgement) | A subscription that ended because the client connection was closed, or a token or consent was cancelled, did not make the server send `unsubscribe`, so the notification list of the feeder was not purged. | The server sends the same internal unsubscribe as for a client unsubscribe request. |
 | D12 | [3.3](#33-datapoint), [8.2](#82-state-storage-deployment) | `redisVinFeeder` wrote the VIN as `{"val": ..., "ts": ...}`, so it was read as an empty value. | It writes `{"value": ..., "ts": ...}`. |
+| D13 | [4.2](#42-abstraction-in-the-server) | A state storage that could not be read gave the `value` `Data-error` (SQLite) or `Database-error` (Redis, Memcached), without the prefix `viss-inline:`. | The Redis, Memcached and SQLite adapters return `viss-inline:Database-error`. The IoTDB adapter is unchanged, see B.2.1. |
 | D14 | [5.4](#54-feeder-scope) | `inFeederScope` compared characters, so the scope `Vehicle` also included `VehicleX.Speed`. | It compares whole path segments. |
 | D15 | [4.5](#45-adding-a-state-storage) | The feeder accepted `none` for `-d/--statestorage`, but terminated at startup. | `none` is removed from the selector. |
 | D16 | [8.1](#81-socket-file-names-and-locations) | Redis was looked up with the root `*`, Memcached and history with `Vehicle`, and the docker registration file had the root `Vehicle`, so each file broke some lookups. | All lookups use `*`, and the docker file has the root `*`. |

@@ -21,7 +21,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bradfitz/gomemcache/memcache"
 	"github.com/covesa/vissr/utils"
+	"github.com/go-redis/redis"
 )
 
 // pipeFeeder registers a feeder that is the other end of an in-memory connection, and returns
@@ -421,5 +423,64 @@ func TestChangeFilter_SingleFirstPathWithoutBaselineMapStillWorks(t *testing.T) 
 	checkRCFilterAndIssueMessages("Vehicle.A", list, backendChan)
 	if got := notifications(backendChan); got != 0 {
 		t.Errorf("second evaluation without a change gave %d notifications", got)
+	}
+}
+
+// --- State storage that cannot be read (southbound API 4.2, D13) ---
+
+// A refused connection: the port was free a moment ago and nothing listens on it.
+func unusedTCPAddr(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Skip("tcp is not available: ", err)
+	}
+	a := l.Addr().String()
+	l.Close()
+	return a
+}
+
+func valueOf(t *testing.T, dp string) string {
+	t.Helper()
+	var m struct {
+		Value string `json:"value"`
+		Ts    string `json:"ts"`
+	}
+	if err := json.Unmarshal([]byte(dp), &m); err != nil {
+		t.Fatalf("not a datapoint: %q: %v", dp, err)
+	}
+	if m.Ts == "" {
+		t.Errorf("datapoint %q has no ts", dp)
+	}
+	return m.Value
+}
+
+func TestGet_UnreadableStateStorageGivesTheDatabaseErrorValue(t *testing.T) {
+	if utils.InlineErrorDatabaseError != "viss-inline:Database-error" {
+		t.Fatalf("InlineErrorDatabaseError = %q", utils.InlineErrorDatabaseError)
+	}
+	addr := unusedTCPAddr(t)
+	backends := map[string]StorageBackend{
+		"redis":    newRedisBackend(redis.NewClient(&redis.Options{Network: "tcp", Addr: addr, DialTimeout: time.Second}), nil),
+		"memcache": newMemcacheBackend(memcache.New(addr), nil),
+		"sqlite": func() StorageBackend {
+			db := openTestSqlite()
+			db.Close() // a closed database cannot be queried
+			return newSqliteBackend(db)
+		}(),
+	}
+	for name, b := range backends {
+		if got := valueOf(t, b.Get("Vehicle.Speed")); got != utils.InlineErrorDatabaseError {
+			t.Errorf("%s: value = %q; want %q", name, got, utils.InlineErrorDatabaseError)
+		}
+	}
+}
+
+// A state storage that can be read but has no datapoint is not a database error.
+func TestGet_MissingDatapointIsNotADatabaseError(t *testing.T) {
+	db := openTestSqlite()
+	defer db.Close()
+	if got := valueOf(t, newSqliteBackend(db).Get("Vehicle.NotInTheTable")); got != utils.InlineErrorDataNotAvailable {
+		t.Errorf("sqlite: value = %q; want %q", got, utils.InlineErrorDataNotAvailable)
 	}
 }

@@ -72,7 +72,7 @@ func newSqliteBackend(db *sql.DB) *sqliteBackend {
 func (s *sqliteBackend) Get(path string) string {
 	rows, err := s.db.Query("SELECT `c_value`, `c_ts` FROM VSS_MAP WHERE `path`=?", path)
 	if err != nil {
-		return `{"value":"Data-error", "ts":"` + utils.GetRfcTime() + `"}`
+		return `{"value":"` + utils.InlineErrorDatabaseError + `", "ts":"` + utils.GetRfcTime() + `"}`
 	}
 	defer rows.Close()
 	if !rows.Next() {
@@ -144,7 +144,7 @@ func (r *redisBackend) Get(path string) string {
 	if err != nil {
 		if err.Error() != "redis: nil" {
 			utils.Error.Printf("Job failed. Error()=%s", err.Error())
-			return `{"value":"Database-error", "ts":"` + utils.GetRfcTime() + `"}`
+			return `{"value":"` + utils.InlineErrorDatabaseError + `", "ts":"` + utils.GetRfcTime() + `"}`
 		}
 		return `{"value":"` + utils.InlineErrorDataNotAvailable + `", "ts":"` + utils.GetRfcTime() + `"}`
 	}
@@ -176,7 +176,7 @@ func (m *memcacheBackend) Get(path string) string {
 	if err != nil {
 		if err.Error() != "memcache: cache miss" {
 			utils.Error.Printf("Job failed. Error()=%s", err.Error())
-			return `{"value":"Database-error", "ts":"` + utils.GetRfcTime() + `"}`
+			return `{"value":"` + utils.InlineErrorDatabaseError + `", "ts":"` + utils.GetRfcTime() + `"}`
 		}
 		utils.Warning.Printf("Data not found.")
 		return `{"value":"` + utils.InlineErrorDataNotAvailable + `", "ts":"` + utils.GetRfcTime() + `"}`
