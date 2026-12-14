@@ -407,15 +407,21 @@ func marshalDatapointJSON(val, ts string) (string, error) {
 	return string(b), nil
 }
 
+// inFeederScope tells if testpath is in the scope of the feeder. A path is in the scope if it is
+// equal to a scope entry, or is below it. The comparison is on whole path segments (southbound API
+// 5.4), so the scope "Vehicle" includes "Vehicle.Speed" but not "VehicleX.Speed" (D14).
 func inFeederScope(testpath string, scope []string) bool {
 	for i := 0; i < len(scope); i++ {
 		scopepath := scope[i]
-		if len(testpath) >= len(scopepath) && testpath[:len(scopepath)] == scopepath {
-utils.Info.Printf("%s in scope=%s", testpath, scopepath)
+		if len(scopepath) == 0 {
+			continue
+		}
+		if testpath == scopepath || strings.HasPrefix(testpath, scopepath+".") {
+			utils.Info.Printf("%s in scope=%s", testpath, scopepath)
 			return true
 		}
 	}
-utils.Info.Printf("%s not in scope", testpath)
+	utils.Info.Printf("%s not in scope", testpath)
 	return false
 }
 
@@ -489,6 +495,11 @@ func processFeederServerMessage(serverMessageMap map[string]interface{}, inputCh
 			path, _ := mapString(elem, "path")
 			defVal, _ := mapString(elem, "default")
 			if path == "" {
+				continue
+			}
+			// All feeders get the defaults of all trees, a feeder must only write the ones that
+			// it is responsible for (southbound API 6.2, D17).
+			if !inFeederScope(path, configData.Scope) {
 				continue
 			}
 			statestorageSet(path, defVal, utils.GetRfcTime())
@@ -1041,8 +1052,8 @@ func main() {
 		Default:  "info"})
 	simSource := parser.Selector("i", "simsource", []string{"vssjson", "internal"}, &argparse.Options{Required: false,
 		Help: "Simulator source must be either vssjson, or internal", Default: "internal"}) // "vehiclejson" could be added for non-converted simulator data
-	stateDB := parser.Selector("d", "statestorage", []string{"sqlite", "redis", "memcache", "none"}, &argparse.Options{Required: false,
-		Help: "Statestorage must be either sqlite, redis, memcache, or none", Default: "redis"})
+	stateDB := parser.Selector("d", "statestorage", []string{"sqlite", "redis", "memcache"}, &argparse.Options{Required: false,
+		Help: "Statestorage must be either sqlite, redis, or memcache", Default: "redis"})
 	dbFile := parser.String("f", "dbfile", &argparse.Options{
 		Required: false,
 		Help:     "statestorage database filename",
