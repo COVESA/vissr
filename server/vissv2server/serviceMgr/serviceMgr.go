@@ -846,7 +846,7 @@ func captureHistoryValue(signalId int) {
 }
 
 func initHistoryControlServer(histCtrlChan chan string) {
-	l, err := net.Listen("unix", utils.GetUdsPath("Vehicle", "history"))
+	l, err := net.Listen("unix", utils.GetUdsPath("*", "history"))
 	if err != nil {
 		utils.Error.Printf("HistCtrlServer:Listen failed, er = %s.", err)
 		return
@@ -2019,7 +2019,7 @@ func ServiceMgrInit(mgrId int, serviceMgrChan chan map[string]interface{}, state
 		defer session.Close()
 		stateBackend = newIoTDBBackend(session, IoTDBConfig)
 	case "memcache":
-		addr := utils.GetUdsPath("Vehicle", "memcache")
+		addr := utils.GetUdsPath("*", "memcache")
 		if len(addr) == 0 {
 			utils.Error.Printf("memcache socket address not found.")
 			// os.Exit(1) should terminate the process
