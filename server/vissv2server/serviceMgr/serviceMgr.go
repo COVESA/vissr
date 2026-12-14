@@ -1223,6 +1223,10 @@ func feederConnectRetry() {
 	}
 }
 
+// maxUnacknowledgedSubscribes is the number of subscribe messages that the server sends to the feeders
+// without getting an acknowledgement before it concludes that triggers are not supported.
+const maxUnacknowledgedSubscribes = 5
+
 func feederFrontend(toFeeder chan string, fromFeederRorC chan string, fromFeederCl chan string) {
 	fromFeeders := make(chan string)
 	feederChannelList = make([]FeederChannelElem, MAXFEEDERS)
@@ -1230,103 +1234,17 @@ func feederFrontend(toFeeder chan string, fromFeederRorC chan string, fromFeeder
 		feederChannelList[i].Channel = make(chan string)
 	}
 	go feederReaderMgr(fromFeeders)
-	feederNotification := "not-verified"  // possible alues ["not-verified", "not-supported", "supported"]
+	feederNotification := "not-verified" // possible values ["not-verified", "not-supported", "supported"]
 	subMessageCount := 0
 	for {
 		select {
-			case message := <- toFeeder:
-				var messageMap map[string]interface{}
-				var feederUpdatePath string
-				var unsubscribePath []string
-				err := json.Unmarshal([]byte(message), &messageMap)
-				if err != nil || messageMap["action"] == nil {
-					utils.Error.Printf("feederFrontend:Feeder message corrupt, err = %s\nmessage=%s", err, message)
-				} else {
-					infoType := "Data"
-					switch messageMap["action"].(string) {
-						case "subscribe":
-							if messageMap["subscriptionId"] != nil && messageMap["variant"] != nil && messageMap["path"] != nil {
-								feederSubList = addOnFeederSubList(messageMap["subscriptionId"].(string),
-											messageMap["variant"].(string), messageMap["path"].([]interface{}))
-								feederPathList, feederUpdatePath = addOnFeederPathList(messageMap["path"].([]interface{}))
-								if feederNotification != "not-supported" {
-									if subMessageCount >= 5 {
-										feederNotification = "not-supported"
-										continue
-									}
-									message = `{"action": "subscribe", "path":` + feederUpdatePath + `}`
-									subMessageCount++
-								}
-							} else {
-								utils.Error.Printf("feederFrontend:Feeder message corrupt, message=%s", message)
-								continue
-							}
-						case "unsubscribe":
-							if messageMap["subscriptionId"] != nil {
-								fromFeederCl <- message  // needed for list purging
-								feederSubList, unsubscribePath = deleteOnFeederSubList(messageMap["subscriptionId"].(string))
-								feederPathList, feederUpdatePath = deleteOnFeederPathList(unsubscribePath)
-								if len(feederUpdatePath) > 4 {
-									message = `{"action": "unsubscribe", "path":` + feederUpdatePath + `}`
-								} else {
-									continue
-								}
-							} else {
-								utils.Error.Printf("feederFrontend:Feeder message corrupt, message=%s", message)
-								continue
-							}
-						case "set": // send message as is to feeder
-						case "invoke":
-							infoType = "Service"
-						default:
-							utils.Error.Printf("feederFrontend:Feeder message action unknown, message=%s", message)
-							continue
-					}
-					for i := 0; i < len(feederRegList); i++ {
-						if feederRegList[i].Conn != nil && feederRegList[i].InfoType == infoType {
-							_, err := feederRegList[i].Conn.Write([]byte(message + "\n"))
-							if err != nil {
-								utils.Error.Printf("feederFrontend:write to feeder %s failed, err = %s", feederRegList[i].Name, err)
-							}
-						}
-					}
-				}
-			case message := <- fromFeeders:
-				var messageMap map[string]interface{}
-				err := json.Unmarshal([]byte(message), &messageMap)
-				if err != nil || messageMap["action"] == nil {
-					utils.Error.Printf("feederFrontend:Feeder message corrupt, err = %s\nmessage=%s", err, message)
-				} else {
-					switch messageMap["action"].(string) {
-						case "subscribe": //response
-							if messageMap["status"] != nil {
-								if messageMap["status"].(string) == "ok" {
-									fromFeederRorC <- message
-									fromFeederCl <- message
-									feederNotification = "supported"
-								} else {
-									feederNotification = "not-supported"
-								}
-							} else {
-								utils.Error.Printf("feederFrontend:Feeder message corrupt, message=%s", message)
-								continue
-							}
-						case "subscription": //notification
-							if messageMap["path"] != nil {
-								variant := getSubscribeVariant(messageMap["path"].(string))
-								if strings.Contains(variant, "change") || strings.Contains(variant, "range") {
-									fromFeederRorC <- message
-								}
-								if strings.Contains(variant, "curvelog") {
-									fromFeederCl <- message
-								}
-							} else {
-								utils.Error.Printf("feederFrontend:Feeder message corrupt, message=%s", message)
-							}
-						default:
-							utils.Error.Printf("feederFrontend:Feeder message action unknown, message=%s", message)
-					}
-				}
+		case message := <-toFeeder:
+			handleToFeederMessage(message, fromFeederCl, &feederNotification, &subMessageCount)
+		case message := <-fromFeeders:
+			handleFromFeederMessage(message, fromFeederRorC, fromFeederCl, &feederNotification)
+			if feederNotification == "supported" {
+				subMessageCount = 0 // an acknowledgement ends the probing
+			}
 		}
 	}
 }
@@ -1365,14 +1283,23 @@ func handleToFeederMessage(message string, fromFeederCl chan string, feederNotif
 		}
 		feederSubList = addOnFeederSubList(subId, variant, pathRaw)
 		feederPathList, feederUpdatePath = addOnFeederPathList(pathRaw)
-		if *feederNotification != "not-supported" {
-			if *subMessageCount >= 5 {
+		// Southbound API 6.4: the feeders are told about the paths that no earlier subscription
+		// has asked triggers for, never with an empty list (D2), and never in the internal form
+		// of the message that has the subscription id and the variant (D3).
+		if feederUpdatePath == "" || *feederNotification == "not-supported" {
+			return
+		}
+		// Southbound API 7.4: probe for trigger support. Only subscribe messages that no feeder
+		// has acknowledged are counted (the count is reset by an acknowledgement, see
+		// feederFrontend), so a feeder that acknowledges is never cut off (D4).
+		if *feederNotification != "supported" {
+			if *subMessageCount >= maxUnacknowledgedSubscribes {
 				*feederNotification = "not-supported"
 				return
 			}
-			message = `{"action": "subscribe", "path":` + feederUpdatePath + `}`
 			*subMessageCount++
 		}
+		message = `{"action": "subscribe", "path":` + feederUpdatePath + `}`
 	case "unsubscribe":
 		subId, idOk := messageMap["subscriptionId"].(string)
 		if !idOk {
