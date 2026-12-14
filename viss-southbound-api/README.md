@@ -1,6 +1,6 @@
 # VISS Southbound API specification
 
-**Version 1.0.0**
+**Version 1.0.1**
 
 This directory contains the specification of the VISSR southbound API, that is the interface between the VISSR
 server and the south side components: the feeder(s) and the state storage.
