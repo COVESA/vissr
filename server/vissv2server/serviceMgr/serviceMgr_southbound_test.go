@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/covesa/vissr/utils"
 )
 
 // pipeFeeder registers a feeder that is the other end of an in-memory connection, and returns
@@ -227,5 +229,67 @@ func TestRegistration_EachFeederGetsItsOwnChannelSlot(t *testing.T) {
 		if feederRegList[i].Conn != nil {
 			feederRegList[i].Conn.Close()
 		}
+	}
+}
+
+// --- Subscriptions that end without a client unsubscribe (southbound API 6.4, D11) ---
+
+func TestEndedSubscriptions_FeedersAreToldToUnsubscribe(t *testing.T) {
+	saved := toFeeder
+	defer func() { toFeeder = saved }()
+	toFeeder = make(chan string, 8)
+	list := []SubscriptionState{
+		{SubscriptionId: 5, RouterId: "1?1", Path: []string{"Vehicle.Speed"}, FilterList: []utils.FilterObject{{Type: "change"}}},
+		{SubscriptionId: 6, RouterId: "1?2", Path: []string{"Vehicle.Rpm"}, FilterList: []utils.FilterObject{{Type: "change"}}},
+	}
+	// the client behind RouterId 1?1 disconnects
+	list = handleInternalKillSubscriptions(map[string]interface{}{"action": "internal-killsubscriptions", "RouterId": "1?1"}, list)
+	if len(list) != 1 || list[0].SubscriptionId != 6 {
+		t.Fatalf("subscription list = %+v", list)
+	}
+	select {
+	case m := <-toFeeder:
+		if m != `{"action": "unsubscribe", "subscriptionId": "5"}` {
+			t.Errorf("message to the feeder side = %s", m)
+		}
+	default:
+		t.Fatal("the feeders were not told that subscription 5 ended")
+	}
+	select {
+	case m := <-toFeeder:
+		t.Errorf("unexpected message for the subscription that is still active: %s", m)
+	default:
+	}
+}
+
+// The notification list of the feeder is purged: through the real feeder frontend the feeder
+// gets an unsubscribe for the paths that no remaining subscription uses.
+func TestEndedSubscriptions_FeederNotificationListIsPurged(t *testing.T) {
+	lines := pipeFeeder(t)
+	notif, count := "supported", 0
+	cl := make(chan string, 8)
+	handleToFeederMessage(subscribeMsg(5, "Vehicle.Speed"), cl, &notif, &count)
+	if got := nextLine(lines); got == "" {
+		t.Fatal("subscribe was not sent")
+	}
+	handleToFeederMessage(`{"action": "unsubscribe", "subscriptionId": "5"}`, cl, &notif, &count)
+	if got := nextLine(lines); got != `{"action": "unsubscribe", "path":["Vehicle.Speed"]}` {
+		t.Errorf("feeder got %q", got)
+	}
+}
+
+func TestEndedSubscriptions_NoFeederInterfaceDoesNotBlock(t *testing.T) {
+	saved := toFeeder
+	defer func() { toFeeder = saved }()
+	toFeeder = nil
+	done := make(chan struct{})
+	go func() {
+		notifyFeedersOfEndedSubscription("1")
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("blocked")
 	}
 }

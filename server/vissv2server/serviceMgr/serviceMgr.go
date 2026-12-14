@@ -2217,11 +2217,24 @@ func scanAndRemoveListItem(subscriptionList []SubscriptionState, routerId string
 		}
 		if doRemove {
 //utils.Error.Printf("scanAndRemoveListItem:removing index=%d:subscriptionId=%d", i, subscriptionList[i].SubscriptionId)
-			_, subscriptionList = deactivateSubscription(subscriptionList, strconv.Itoa(subscriptionList[i].SubscriptionId))
+			subscriptionIdStr := strconv.Itoa(subscriptionList[i].SubscriptionId)
+			_, subscriptionList = deactivateSubscription(subscriptionList, subscriptionIdStr)
+			notifyFeedersOfEndedSubscription(subscriptionIdStr)
 			removed = true
 			break
 		}
 		doRemove = false
 	}
 	return removed, subscriptionList
+}
+
+// notifyFeedersOfEndedSubscription lets the feeders know that a subscription has ended for another
+// reason than a client unsubscribe request (the client connection was closed, or the token or
+// consent was cancelled), so that the feeders can drop the paths that no remaining subscription
+// uses from their notification lists, as they do for an unsubscribe request (southbound API 6.4, D11).
+func notifyFeedersOfEndedSubscription(subscriptionId string) {
+	if toFeeder == nil { // the feeder interface is not started
+		return
+	}
+	toFeeder <- `{"action": "unsubscribe", "subscriptionId": ` + jsonString(subscriptionId) + `}`
 }
