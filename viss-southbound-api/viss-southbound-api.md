@@ -117,6 +117,12 @@ There are the following data paths, which are separate by design:
    It does not go through the state storage.
 4. **Trigger path.** After the feeder has written a signal to the state storage, it MAY send a **trigger** to the server over
    the same UDS connection, so that the server immediately can act on the new value.
+   Whether a trigger is sent for a signal is decided by the server. When a client creates a subscription that needs triggers
+   (`range`, `change` or `curvelog` filter) the server sends a `subscribe` command, with the signal paths, to the feeder over the UDS connection.
+   The feeder keeps these paths in a *notification list* and sends a trigger only for a written signal that is on the list.
+   When the subscription ends the server sends an `unsubscribe` command and the paths are removed from the list.
+   The feeder never decides on its own to send triggers, and a signal that is not on the list is written to the state storage without a trigger
+   (see [section 6.4](#64-server-to-feeder-trigger-requests-and-acknowledgement)).
 
 Before any of this can take place, a feeder **registers** with the server (path 0) so that the server knows which UDS
 connection to use.
@@ -146,7 +152,8 @@ it needs to know when the value has changed. Without help from the feeder the se
 at an interval short enough to meet the needed time resolution,
 even though the signal may change rarely. That cost is paid whether or not there is any change.
 The interface therefore contains primitives for the feeder to send a **trigger** to the server right after it has written
-the signal to the state storage. The server can then evaluate the filters on the new value immediately and does
+the signal to the state storage, and for the server to tell the feeder for which signals it wants triggers.
+The latter keeps the traffic down: a signal that no subscription needs triggers for causes no message from the feeder. The server can then evaluate the filters on the new value immediately and does
 not need to poll. This is particularly effective for signals that are written to the state storage with long
 intervals between the writes.
 Triggers are optional and a feeder that does not support them is still fully functional;
