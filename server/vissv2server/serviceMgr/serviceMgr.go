@@ -1251,11 +1251,18 @@ func feederFrontend(toFeeder chan string, fromFeederRorC chan string, fromFeeder
 		case message := <-toFeeder:
 			handleToFeederMessage(message, fromFeederCl, &feederNotification, &subMessageCount)
 		case message := <-fromFeeders:
-			handleFromFeederMessage(message, fromFeederRorC, fromFeederCl, &feederNotification)
-			if feederNotification == "supported" {
-				subMessageCount = 0 // an acknowledgement ends the probing
-			}
+			handleFromFeederMessageAndResetProbe(message, fromFeederRorC, fromFeederCl, &feederNotification, &subMessageCount)
 		}
+	}
+}
+
+// handleFromFeederMessageAndResetProbe handles a message from a feeder, and when it leaves the
+// feeders regarded as supporting triggers, i.e. after an acknowledgement, it resets the count of
+// unacknowledged subscribe messages that the probe for trigger support uses (southbound API 7.4, D4).
+func handleFromFeederMessageAndResetProbe(message string, fromFeederRorC, fromFeederCl chan string, feederNotification *string, subMessageCount *int) {
+	handleFromFeederMessage(message, fromFeederRorC, fromFeederCl, feederNotification)
+	if *feederNotification == "supported" {
+		*subMessageCount = 0
 	}
 }
 

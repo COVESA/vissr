@@ -97,24 +97,22 @@ func TestSubscribe_FeedersNeverGetTheInternalForm(t *testing.T) {
 // that makes the server give up on triggers.
 func TestSubscribe_AcknowledgingFeederIsNeverCutOff(t *testing.T) {
 	lines := pipeFeeder(t)
-	toFeeder := make(chan string, 8)
-	fromRorC := make(chan string, 64)
-	fromCl := make(chan string, 64)
-	go feederFrontend(toFeeder, fromRorC, fromCl)
-	time.Sleep(50 * time.Millisecond)
-	feederRegList = []FeederRegElem{feederRegList[0]} // feederFrontend resets the channel list only
-
+	notif, count := "not-verified", 0
+	toRorC := make(chan string, 64)
+	toCl := make(chan string, 64)
 	for i := 1; i <= 3*maxUnacknowledgedSubscribes; i++ {
-		toFeeder <- subscribeMsg(i, "Vehicle.P"+strconv.Itoa(i))
+		handleToFeederMessage(subscribeMsg(i, "Vehicle.P"+strconv.Itoa(i)), toCl, &notif, &count)
 		want := `{"action": "subscribe", "path":["Vehicle.P` + strconv.Itoa(i) + `"]}`
 		if got := nextLine(lines); got != want {
 			t.Fatalf("subscription %d: feeder got %q; want %q", i, got, want)
 		}
 		// the feeder acknowledges, as the reference feeder does
-		feederChannelList[0].Channel <- `{"action": "subscribe", "status": "ok"}`
+		handleFromFeederMessageAndResetProbe(`{"action": "subscribe", "status": "ok"}`, toRorC, toCl, &notif, &count)
+	}
+	if notif != "supported" || count != 0 {
+		t.Errorf("state = %q, count = %d; want supported, 0", notif, count)
 	}
 }
-
 func TestSubscribe_UnacknowledgedSubscribesGiveUpAfterTheLimit(t *testing.T) {
 	lines := pipeFeeder(t)
 	notif, count := "not-verified", 0
