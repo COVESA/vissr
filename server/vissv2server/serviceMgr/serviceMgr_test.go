@@ -4000,8 +4000,8 @@ func TestSqliteBackend_GetQueryError(t *testing.T) {
 	db.Close()
 	b := newSqliteBackend(db)
 	result := b.Get("Vehicle.Speed")
-	if !strings.Contains(result, "Data-error") {
-		t.Errorf("closed DB: expected Data-error; got %q", result)
+	if !strings.Contains(result, utils.InlineErrorDatabaseError) {
+		t.Errorf("closed DB: expected %s; got %q", utils.InlineErrorDatabaseError, result)
 	}
 }
 

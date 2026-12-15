@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"github.com/covesa/vissr/utils"
 	"github.com/go-redis/redis"
@@ -11,16 +12,22 @@ import (
 )
 
 type RedisDp struct {
-	Val string
-	Ts  string
+	Value string `json:"value"`
+	Ts    string `json:"ts"`
 }
 
 var feederClient *redis.Client
 
 func redisSet(client *redis.Client, path string, val string, ts string) int {
-	dp := `{"val":"` + val + `", "ts":"` + ts + `"}`
+	// The datapoint format of the southbound API is {"value":..., "ts":...} (D12).
+	dpBytes, err := json.Marshal(RedisDp{Value: val, Ts: ts})
+	if err != nil {
+		fmt.Printf("Job failed. Err=%s\n", err)
+		return -1
+	}
+	dp := string(dpBytes)
 	// ctx := context.TODO()
-	err := client.Set(path, dp, time.Duration(0)).Err()
+	err = client.Set(path, dp, time.Duration(0)).Err()
 	if err != nil {
 		fmt.Printf("Job failed. Err=%s\n", err)
 		return -1
@@ -40,7 +47,7 @@ func main() {
 
 	feederClient = redis.NewClient(&redis.Options{
 		Network:  "unix",
-		Addr:     utils.GetUdsPath("Vehicle", "redis"),
+		Addr:     utils.GetUdsPath("*", "redis"),
 		Password: "",
 		DB:       1,
 	})

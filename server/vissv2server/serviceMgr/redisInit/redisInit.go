@@ -14,7 +14,7 @@ import (
 func main() {
 	client := redis.NewClient(&redis.Options{
 		Network:  "unix",
-		Addr:     utils.GetUdsPath("Vehicle", "redis"),
+		Addr:     utils.GetUdsPath("*", "redis"),
 		Password: "",
 		DB:       1,
 	})

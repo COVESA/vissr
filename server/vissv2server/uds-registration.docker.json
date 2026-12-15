@@ -1,6 +1,6 @@
 [
   {
-    "root":"Vehicle",
+    "root":"*",
     "serverFeeder":"/tmp/docker/server-feeder-channel.sock",
     "redis": "/tmp/docker/redisDB.sock",
     "memcache": "/tmp/docker/memcacheDB.sock",

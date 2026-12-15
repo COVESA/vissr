@@ -22,6 +22,7 @@ package serviceMgr
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -71,7 +72,7 @@ func newSqliteBackend(db *sql.DB) *sqliteBackend {
 func (s *sqliteBackend) Get(path string) string {
 	rows, err := s.db.Query("SELECT `c_value`, `c_ts` FROM VSS_MAP WHERE `path`=?", path)
 	if err != nil {
-		return `{"value":"Data-error", "ts":"` + utils.GetRfcTime() + `"}`
+		return `{"value":"` + utils.InlineErrorDatabaseError + `", "ts":"` + utils.GetRfcTime() + `"}`
 	}
 	defer rows.Close()
 	if !rows.Next() {
@@ -109,6 +110,22 @@ func (s *sqliteBackend) Set(path, value string) string {
 	return ts
 }
 
+// buildFeederSetMessage creates the "set" message that is sent to the feeders over the
+// server-feeder channel (southbound API section 6.3). The path, value and timestamp are JSON
+// string encoded, so a value that contains a quote or a backslash, or that is itself a JSON
+// object or array (a struct or an array signal), still gives a valid message.
+func buildFeederSetMessage(path, value, ts string) string {
+	return `{"action": "set", "data": {"path":` + jsonString(path) + `, "dp":{"value":` + jsonString(value) + `, "ts":` + jsonString(ts) + `}}}`
+}
+
+// jsonString returns s as a JSON string literal, including the surrounding quotes.
+func jsonString(s string) string {
+	b, err := json.Marshal(s)
+	if err != nil { // cannot happen for a Go string
+		return `""`
+	}
+	return string(b)
+}
 // redisBackend reads from a redis client directly and writes by
 // pushing a JSON set message to the feeder via toFeeder (the original
 // arm did the same -- redis writes go through the feeder so it can
@@ -127,7 +144,7 @@ func (r *redisBackend) Get(path string) string {
 	if err != nil {
 		if err.Error() != "redis: nil" {
 			utils.Error.Printf("Job failed. Error()=%s", err.Error())
-			return `{"value":"Database-error", "ts":"` + utils.GetRfcTime() + `"}`
+			return `{"value":"` + utils.InlineErrorDatabaseError + `", "ts":"` + utils.GetRfcTime() + `"}`
 		}
 		return `{"value":"` + utils.InlineErrorDataNotAvailable + `", "ts":"` + utils.GetRfcTime() + `"}`
 	}
@@ -136,7 +153,7 @@ func (r *redisBackend) Get(path string) string {
 
 func (r *redisBackend) Set(path, value string) string {
 	ts := utils.GetRfcTime()
-	message := `{"action": "set", "data": {"path":"` + path + `", "dp":{"value":"` + value + `", "ts":"` + ts + `"}}}`
+	message := buildFeederSetMessage(path, value, ts)
 	r.toFeeder <- message
 	return ts
 }
@@ -159,7 +176,7 @@ func (m *memcacheBackend) Get(path string) string {
 	if err != nil {
 		if err.Error() != "memcache: cache miss" {
 			utils.Error.Printf("Job failed. Error()=%s", err.Error())
-			return `{"value":"Database-error", "ts":"` + utils.GetRfcTime() + `"}`
+			return `{"value":"` + utils.InlineErrorDatabaseError + `", "ts":"` + utils.GetRfcTime() + `"}`
 		}
 		utils.Warning.Printf("Data not found.")
 		return `{"value":"` + utils.InlineErrorDataNotAvailable + `", "ts":"` + utils.GetRfcTime() + `"}`
@@ -169,7 +186,7 @@ func (m *memcacheBackend) Get(path string) string {
 
 func (m *memcacheBackend) Set(path, value string) string {
 	ts := utils.GetRfcTime()
-	message := `{"action": "set", "data": {"path":"` + path + `", "dp":{"value":"` + value + `", "ts":"` + ts + `"}}}`
+	message := buildFeederSetMessage(path, value, ts)
 	m.toFeeder <- message
 	return ts
 }

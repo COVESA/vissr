@@ -43,7 +43,8 @@ type SubscriptionState struct {
 	RouterId            string
 	Path                []string
 	FilterList          []utils.FilterObject
-	LatestDataPoint     string
+	LatestDataPoint     string            // latest datapoint of Path[0]
+	LatestDataPoints    map[string]string // latest datapoint of each path, the baseline of the change filter (southbound API 7.3, D18)
 	GatingId            string
 }
 
@@ -846,7 +847,7 @@ func captureHistoryValue(signalId int) {
 }
 
 func initHistoryControlServer(histCtrlChan chan string) {
-	l, err := net.Listen("unix", utils.GetUdsPath("Vehicle", "history"))
+	l, err := net.Listen("unix", utils.GetUdsPath("*", "history"))
 	if err != nil {
 		utils.Error.Printf("HistCtrlServer:Listen failed, er = %s.", err)
 		return
@@ -1045,6 +1046,7 @@ func configureDefault(udsConn net.Conn) {
 
 func decodeFeederRegRequest(request []byte, regIndex string) FeederRegElem {  // {"action": "reg"/"dereg", "name": "xxxx"}
 	var feederRegElem FeederRegElem
+	feederRegElem.ChannelIndex = -1 // no channel slot until connectToFeeder allocates one (southbound API D7)
 	var reqMap map[string]interface{}
 	err := json.Unmarshal(request, &reqMap)
 	if err != nil || reqMap == nil {
@@ -1066,6 +1068,28 @@ func decodeFeederRegRequest(request []byte, regIndex string) FeederRegElem {  //
 		}
 	}
 	return feederRegElem
+}
+
+// processFeederRegRequest decides what to respond to a request on the registration socket
+// (southbound API section 5.3) and what, if anything, the service manager shall do with it.
+// feederNameList holds the names of the registered feeders. The returned element has the
+// InfoType "error" if the request was rejected, and then nothing is to be done with it.
+func processFeederRegRequest(request []byte, regIndex string, feederNameList []string) (string, FeederRegElem) {
+	feederRegElem := decodeFeederRegRequest(request, regIndex)
+	switch {
+	case feederRegElem.InfoType == "error":
+	case feederRegElem.InfoType == "dereg":
+		// a name that is not registered is not an error
+		return `{"action": "dereg", "name": ` + jsonString(feederRegElem.Name) + `}`, feederRegElem
+	case feederNameClash(feederNameList, feederRegElem.Name): // D9: a clash is rejected, not just reported
+		utils.Error.Printf("processFeederRegRequest:Feeder name %s is already registered", feederRegElem.Name)
+	case len(feederNameList) >= MAXFEEDERS: // D7: no channel slot left
+		utils.Error.Printf("processFeederRegRequest:Max number of feeders (%d) reached", MAXFEEDERS)
+	default:
+		return `{"action": "reg", "name": ` + jsonString(feederRegElem.Name) + `, "sockfile": ` + jsonString(feederRegElem.SockFile) + `}`, feederRegElem
+	}
+	feederRegElem.InfoType = "error"
+	return `{"action": "error"}`, feederRegElem
 }
 
 func initFeederRegServer(feederRegChan chan FeederRegElem) {
@@ -1093,24 +1117,10 @@ func initFeederRegServer(feederRegChan chan FeederRegElem) {
 				feederRegElem.InfoType = "error"
 			} else {
 				utils.Info.Printf("initFeederRegServer:Request from feeder: %s", string(buf[:n]))
-				if n > 512 {
-					utils.Error.Printf("initFeederRegServer:Max message size of 512 chars exceeded. Request dropped")
-					feederRegElem.InfoType = "error"
-				} else {
-					feederRegElem = decodeFeederRegRequest(buf[:n], strconv.Itoa(regIndex))
-					regIndex++
-				}
-utils.Info.Printf("initFeederRegServer:feederRegElem.InfoType=%s, feederRegElem.Name=%s", feederRegElem.InfoType, feederRegElem.Name)
 				var response string
-				if feederRegElem.InfoType != "error" && (feederRegElem.InfoType == "dereg" || !feederNameClash(feederNameList, feederRegElem.Name)) {
-					if feederRegElem.InfoType == "dereg" {
-						response = `{"action": "dereg"` + `, "name": ` + feederRegElem.Name + "}"
-					} else {
-						response = `{"action": "reg"` + `, "name": "` + feederRegElem.Name + `", "sockfile": "` + feederRegElem.SockFile + `"}`
-					}
-				} else {
-					response = `{"action": "error"}`
-				}
+				response, feederRegElem = processFeederRegRequest(buf[:n], strconv.Itoa(regIndex), feederNameList)
+				regIndex++
+				utils.Info.Printf("initFeederRegServer:feederRegElem.InfoType=%s, feederRegElem.Name=%s", feederRegElem.InfoType, feederRegElem.Name)
 				_, err := conn.Write([]byte(response))
 				if err != nil {
 					utils.Error.Printf("initFeederRegServer:Write failed, err = %s", err)
@@ -1223,6 +1233,10 @@ func feederConnectRetry() {
 	}
 }
 
+// maxUnacknowledgedSubscribes is the number of subscribe messages that the server sends to the feeders
+// without getting an acknowledgement before it concludes that triggers are not supported.
+const maxUnacknowledgedSubscribes = 5
+
 func feederFrontend(toFeeder chan string, fromFeederRorC chan string, fromFeederCl chan string) {
 	fromFeeders := make(chan string)
 	feederChannelList = make([]FeederChannelElem, MAXFEEDERS)
@@ -1230,104 +1244,25 @@ func feederFrontend(toFeeder chan string, fromFeederRorC chan string, fromFeeder
 		feederChannelList[i].Channel = make(chan string)
 	}
 	go feederReaderMgr(fromFeeders)
-	feederNotification := "not-verified"  // possible alues ["not-verified", "not-supported", "supported"]
+	feederNotification := "not-verified" // possible values ["not-verified", "not-supported", "supported"]
 	subMessageCount := 0
 	for {
 		select {
-			case message := <- toFeeder:
-				var messageMap map[string]interface{}
-				var feederUpdatePath string
-				var unsubscribePath []string
-				err := json.Unmarshal([]byte(message), &messageMap)
-				if err != nil || messageMap["action"] == nil {
-					utils.Error.Printf("feederFrontend:Feeder message corrupt, err = %s\nmessage=%s", err, message)
-				} else {
-					infoType := "Data"
-					switch messageMap["action"].(string) {
-						case "subscribe":
-							if messageMap["subscriptionId"] != nil && messageMap["variant"] != nil && messageMap["path"] != nil {
-								feederSubList = addOnFeederSubList(messageMap["subscriptionId"].(string),
-											messageMap["variant"].(string), messageMap["path"].([]interface{}))
-								feederPathList, feederUpdatePath = addOnFeederPathList(messageMap["path"].([]interface{}))
-								if feederNotification != "not-supported" {
-									if subMessageCount >= 5 {
-										feederNotification = "not-supported"
-										continue
-									}
-									message = `{"action": "subscribe", "path":` + feederUpdatePath + `}`
-									subMessageCount++
-								}
-							} else {
-								utils.Error.Printf("feederFrontend:Feeder message corrupt, message=%s", message)
-								continue
-							}
-						case "unsubscribe":
-							if messageMap["subscriptionId"] != nil {
-								fromFeederCl <- message  // needed for list purging
-								feederSubList, unsubscribePath = deleteOnFeederSubList(messageMap["subscriptionId"].(string))
-								feederPathList, feederUpdatePath = deleteOnFeederPathList(unsubscribePath)
-								if len(feederUpdatePath) > 4 {
-									message = `{"action": "unsubscribe", "path":` + feederUpdatePath + `}`
-								} else {
-									continue
-								}
-							} else {
-								utils.Error.Printf("feederFrontend:Feeder message corrupt, message=%s", message)
-								continue
-							}
-						case "set": // send message as is to feeder
-						case "invoke":
-							infoType = "Service"
-						default:
-							utils.Error.Printf("feederFrontend:Feeder message action unknown, message=%s", message)
-							continue
-					}
-					for i := 0; i < len(feederRegList); i++ {
-						if feederRegList[i].Conn != nil && feederRegList[i].InfoType == infoType {
-							_, err := feederRegList[i].Conn.Write([]byte(message + "\n"))
-							if err != nil {
-								utils.Error.Printf("feederFrontend:write to feeder %s failed, err = %s", feederRegList[i].Name, err)
-							}
-						}
-					}
-				}
-			case message := <- fromFeeders:
-				var messageMap map[string]interface{}
-				err := json.Unmarshal([]byte(message), &messageMap)
-				if err != nil || messageMap["action"] == nil {
-					utils.Error.Printf("feederFrontend:Feeder message corrupt, err = %s\nmessage=%s", err, message)
-				} else {
-					switch messageMap["action"].(string) {
-						case "subscribe": //response
-							if messageMap["status"] != nil {
-								if messageMap["status"].(string) == "ok" {
-									fromFeederRorC <- message
-									fromFeederCl <- message
-									feederNotification = "supported"
-								} else {
-									feederNotification = "not-supported"
-								}
-							} else {
-								utils.Error.Printf("feederFrontend:Feeder message corrupt, message=%s", message)
-								continue
-							}
-						case "subscription": //notification
-							if messageMap["path"] != nil {
-								variant := getSubscribeVariant(messageMap["path"].(string))
-								if strings.Contains(variant, "change") || strings.Contains(variant, "range") {
-									fromFeederRorC <- message
-								}
-								if strings.Contains(variant, "curvelog") {
-									fromFeederCl <- message
-								}
-							} else {
-								utils.Error.Printf("feederFrontend:Feeder message corrupt, message=%s", message)
-							}
-						default:
-							utils.Error.Printf("feederFrontend:Feeder message action unknown, message=%s", message)
-					}
-				}
+		case message := <-toFeeder:
+			handleToFeederMessage(message, fromFeederCl, &feederNotification, &subMessageCount)
+		case message := <-fromFeeders:
+			handleFromFeederMessageAndResetProbe(message, fromFeederRorC, fromFeederCl, &feederNotification, &subMessageCount)
 		}
+	}
+}
+
+// handleFromFeederMessageAndResetProbe handles a message from a feeder, and when it leaves the
+// feeders regarded as supporting triggers, i.e. after an acknowledgement, it resets the count of
+// unacknowledged subscribe messages that the probe for trigger support uses (southbound API 7.4, D4).
+func handleFromFeederMessageAndResetProbe(message string, fromFeederRorC, fromFeederCl chan string, feederNotification *string, subMessageCount *int) {
+	handleFromFeederMessage(message, fromFeederRorC, fromFeederCl, feederNotification)
+	if *feederNotification == "supported" {
+		*subMessageCount = 0
 	}
 }
 
@@ -1365,14 +1300,23 @@ func handleToFeederMessage(message string, fromFeederCl chan string, feederNotif
 		}
 		feederSubList = addOnFeederSubList(subId, variant, pathRaw)
 		feederPathList, feederUpdatePath = addOnFeederPathList(pathRaw)
-		if *feederNotification != "not-supported" {
-			if *subMessageCount >= 5 {
+		// Southbound API 6.4: the feeders are told about the paths that no earlier subscription
+		// has asked triggers for, never with an empty list (D2), and never in the internal form
+		// of the message that has the subscription id and the variant (D3).
+		if feederUpdatePath == "" || *feederNotification == "not-supported" {
+			return
+		}
+		// Southbound API 7.4: probe for trigger support. Only subscribe messages that no feeder
+		// has acknowledged are counted (the count is reset by an acknowledgement, see
+		// feederFrontend), so a feeder that acknowledges is never cut off (D4).
+		if *feederNotification != "supported" {
+			if *subMessageCount >= maxUnacknowledgedSubscribes {
 				*feederNotification = "not-supported"
 				return
 			}
-			message = `{"action": "subscribe", "path":` + feederUpdatePath + `}`
 			*subMessageCount++
 		}
+		message = `{"action": "subscribe", "path":` + feederUpdatePath + `}`
 	case "unsubscribe":
 		subId, idOk := messageMap["subscriptionId"].(string)
 		if !idOk {
@@ -1785,6 +1729,10 @@ func handleServiceSubscribe(
 		subscriptionState.GatingId = gatingId
 	}
 	subscriptionState.LatestDataPoint = getVehicleData(subscriptionState.Path[0])
+	subscriptionState.LatestDataPoints = map[string]string{subscriptionState.Path[0]: subscriptionState.LatestDataPoint}
+	for _, p := range subscriptionState.Path[1:] {
+		subscriptionState.LatestDataPoints[p] = getVehicleData(p)
+	}
 	subscriptionList = append(subscriptionList, subscriptionState)
 	responseMap["subscriptionId"] = strconv.Itoa(subscriptionId)
 	subscriptionList = activateIfIntervalOrCL(subscriptionState.FilterList, subscriptionChan, clChannel, subscriptionId, subscriptionState.Path, subscriptionList)
@@ -2083,7 +2031,7 @@ func ServiceMgrInit(mgrId int, serviceMgrChan chan map[string]interface{}, state
 		defer session.Close()
 		stateBackend = newIoTDBBackend(session, IoTDBConfig)
 	case "memcache":
-		addr := utils.GetUdsPath("Vehicle", "memcache")
+		addr := utils.GetUdsPath("*", "memcache")
 		if len(addr) == 0 {
 			utils.Error.Printf("memcache socket address not found.")
 			// os.Exit(1) should terminate the process
@@ -2206,19 +2154,37 @@ func checkRCFilterAndIssueMessages(triggeredPath string, subscriptionList []Subs
 		if len(subscriptionList[i].Path) == 0 {
 			continue
 		}
-		if len(triggeredPath) == 0 || triggeredPath == subscriptionList[i].Path[0] {
-			doTrigger, triggerDataPoint := checkRangeChangeFilter(subscriptionList[i].FilterList, subscriptionList[i].LatestDataPoint, subscriptionList[i].Path[0])
-			subscriptionList[i].LatestDataPoint = triggerDataPoint
-			if doTrigger == true {
-				subscriptionState := subscriptionList[i]
-				var subscriptionMap = make(map[string]interface{})
-				subscriptionMap["action"] = "subscription"
-				subscriptionMap["ts"] = utils.GetRfcTime()
-				subscriptionMap["subscriptionId"] = strconv.Itoa(subscriptionState.SubscriptionId)
-				subscriptionMap["RouterId"] = subscriptionState.RouterId
-				subscriptionMap["data"] = getDataPackMap(subscriptionList[i].Path)["dpack"]
-				backendChan <- subscriptionMap
+		// Every path of the subscription is evaluated, not only the first one (D18). A trigger
+		// concerns one path, polling (empty triggeredPath) all of them. The subscription is
+		// triggered if any evaluated path satisfies the filter, the notification has all paths.
+		doTrigger := false
+		for j, path := range subscriptionList[i].Path {
+			if len(triggeredPath) != 0 && triggeredPath != path {
+				continue
 			}
+			latest := subscriptionList[i].LatestDataPoints[path]
+			if j == 0 && latest == "" {
+				latest = subscriptionList[i].LatestDataPoint
+			}
+			pathTrigger, triggerDataPoint := checkRangeChangeFilter(subscriptionList[i].FilterList, latest, path)
+			if j == 0 {
+				subscriptionList[i].LatestDataPoint = triggerDataPoint
+			}
+			if subscriptionList[i].LatestDataPoints == nil {
+				subscriptionList[i].LatestDataPoints = make(map[string]string)
+			}
+			subscriptionList[i].LatestDataPoints[path] = triggerDataPoint
+			doTrigger = doTrigger || pathTrigger
+		}
+		if doTrigger {
+			subscriptionState := subscriptionList[i]
+			var subscriptionMap = make(map[string]interface{})
+			subscriptionMap["action"] = "subscription"
+			subscriptionMap["ts"] = utils.GetRfcTime()
+			subscriptionMap["subscriptionId"] = strconv.Itoa(subscriptionState.SubscriptionId)
+			subscriptionMap["RouterId"] = subscriptionState.RouterId
+			subscriptionMap["data"] = getDataPackMap(subscriptionList[i].Path)["dpack"]
+			backendChan <- subscriptionMap
 		}
 	}
 	return subscriptionList
@@ -2281,11 +2247,24 @@ func scanAndRemoveListItem(subscriptionList []SubscriptionState, routerId string
 		}
 		if doRemove {
 //utils.Error.Printf("scanAndRemoveListItem:removing index=%d:subscriptionId=%d", i, subscriptionList[i].SubscriptionId)
-			_, subscriptionList = deactivateSubscription(subscriptionList, strconv.Itoa(subscriptionList[i].SubscriptionId))
+			subscriptionIdStr := strconv.Itoa(subscriptionList[i].SubscriptionId)
+			_, subscriptionList = deactivateSubscription(subscriptionList, subscriptionIdStr)
+			notifyFeedersOfEndedSubscription(subscriptionIdStr)
 			removed = true
 			break
 		}
 		doRemove = false
 	}
 	return removed, subscriptionList
+}
+
+// notifyFeedersOfEndedSubscription lets the feeders know that a subscription has ended for another
+// reason than a client unsubscribe request (the client connection was closed, or the token or
+// consent was cancelled), so that the feeders can drop the paths that no remaining subscription
+// uses from their notification lists, as they do for an unsubscribe request (southbound API 6.4, D11).
+func notifyFeedersOfEndedSubscription(subscriptionId string) {
+	if toFeeder == nil { // the feeder interface is not started
+		return
+	}
+	toFeeder <- `{"action": "unsubscribe", "subscriptionId": ` + jsonString(subscriptionId) + `}`
 }

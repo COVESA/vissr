@@ -20,7 +20,7 @@ import (
 func main() {
 	buf := make([]byte, 128)
 	//	conn, err := net.Dial("unix", "/tmp/vissv2/histctrlserver.sock")
-	conn, err := net.Dial("unix", utils.GetUdsPath("Vehicle", "history"))
+	conn, err := net.Dial("unix", utils.GetUdsPath("*", "history"))
 	if err != nil {
 		utils.Error.Printf("HistCtrlClient:Accept failed, err = %s", err)
 		os.Exit(-1)

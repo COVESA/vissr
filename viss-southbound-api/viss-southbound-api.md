@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Version** | 1.0.0 |
-| **Status** | Draft, derived from the VISSR reference implementation (release v3.3.0) |
+| **Version** | 1.0.1 |
+| **Status** | Draft, derived from the VISSR reference implementation (release v3.3.0), with the deviations D2-D4, D6, D7, D9-D12 and D14-D18 of that release corrected, and D13 corrected for all state storages but Apache IoTDB, see [Annex B](#annex-b-implementation-notes-and-known-deviations-in-v330-informative) |
 | **Copyright** | (C) 2026 Ford Motor Company. Licensed under the license in the LICENSE file of this repository. |
 
 ## Contents
@@ -228,7 +228,7 @@ The `value` member is always a **string**, whatever the VSS datatype of the sign
 
 The representation of arrays and structs in the `value` string is not defined in version 1.0.0, other than that it is a string.
 The reference implementation uses a JSON text, e.g. `["118","95","75"]` or `{"lat":"1.0","lon":"2.0"}`.
-Such a value MUST be escaped when it is put into a JSON message, see [B.2](#b2-known-deviations-from-the-specified-behavior), D6.
+Such a value MUST be escaped when it is put into a JSON message.
 
 #### 3.4.1 In-line error values
 
@@ -240,10 +240,11 @@ The following in-line errors are used on the southbound side.
 | Value | Written by | Meaning |
 |-------|-----------|---------|
 | `viss-inline:Data-not-available` | server (as the result of a Get) | The state storage has no datapoint for the path. |
+| `viss-inline:Database-error` | server (as the result of a Get) | The state storage could not be accessed, e.g. the connection is lost or the query failed. |
 | `viss-inline:Data-conversion-failed` | feeder (to the state storage) | A datapoint was received, but could not be converted between the vehicle and VSS domains. |
 
 The prefix `viss-inline:` MUST NOT be used in any ordinary value.
-`viss-inline:Data-conversion-failed` is a VISSR extension of the convention, it is not defined by the VISS specification.
+`viss-inline:Data-conversion-failed` and `viss-inline:Database-error` are VISSR extensions of the convention, they are not defined by the VISS specification.
 A server MUST pass an in-line error value on to the client as it is, and MUST treat a datapoint with an in-line error
 value as having no usable value in any filter evaluation.
 
@@ -303,8 +304,8 @@ The result MUST be a JSON object string of the form `{"value":"...", "ts":"..."}
 as the server passes it on to the client.
 - If the state storage has no datapoint for the path, `Get` MUST return a datapoint whose `value` is
   `viss-inline:Data-not-available`, and whose `ts` is the current time.
-- If the state storage cannot be accessed, `Get` MUST return a datapoint whose `value` indicates an error.
-  The exact value is implementation defined in 1.0.0 (see [B.2](#b2-known-deviations-from-the-specified-behavior), D13).
+- If the state storage cannot be accessed, `Get` MUST return a datapoint whose `value` is
+  `viss-inline:Database-error`, and whose `ts` is the current time. The Apache IoTDB adapter does not comply, see [B.2](#b2-known-deviations-from-the-specified-behavior), D13.
 - `Get` MUST NOT fail by other means than these (no exceptions or empty result) and it MUST NOT block for long.
   The server calls it from its single service manager loop, for every client Get, and for every evaluation of a
   subscription, so a slow state storage delays all clients.
@@ -389,7 +390,7 @@ The startup parameters, in version 1.0.0:
 |-----------|-----------|--------|---------|
 | server (`vissv2server`) | `-s`, `--statestorage` | `sqlite`, `redis`, `memcache`, `apache-iotdb`, `none` | `redis` |
 | server | `--dbfile` | SQLite file name | `serviceMgr/statestorage.db` |
-| feeder (`feederv4`) | `-d`, `--statestorage` | `sqlite`, `redis`, `memcache` (`none` is accepted by the parser, see [B.2](#b2-known-deviations-from-the-specified-behavior), D15) | `redis` |
+| feeder (`feederv4`) | `-d`, `--statestorage` | `sqlite`, `redis`, `memcache` | `redis` |
 | feeder | `-f`, `--dbfile` | SQLite file name | `../../server/vissv2server/serviceMgr/statestorage.db` |
 
 ---
@@ -404,7 +405,7 @@ of [section 6](#6-server-feeder-channel).
 A feeder can **deregister** when it terminates.
 
 The number of feeders that can be registered at the same time is implementation defined.
-The reference server is dimensioned for 5 (`MAXFEEDERS`), see [B.2](#b2-known-deviations-from-the-specified-behavior), D7.
+The reference server is dimensioned for 5 (`MAXFEEDERS`) and rejects further registrations.
 
 ### 5.2 Registration socket
 
@@ -451,8 +452,7 @@ How the server chooses the file name is an implementation matter, see [section 8
 {"action": "dereg", "name": "VehicleFeeder"}
 ```
 
-Deregistration of a name that is not registered is not an error, the response is the same
-(the reference server does not quote the name in this response, see [B.2](#b2-known-deviations-from-the-specified-behavior), D10).
+Deregistration of a name that is not registered is not an error, the response is the same.
 On deregistration the server closes the server-feeder channel of that feeder and releases the name and the resources.
 
 **Error response** (server to feeder)
@@ -463,7 +463,7 @@ On deregistration the server closes the server-feeder channel of that feeder and
 The server MUST respond with the error response if the request
 - is not valid JSON (a request longer than 512 bytes is truncated by the reference server, and is then not valid JSON),
 - has an `action` other than `reg` or `dereg`, or lacks `action` or `name`, or they are not strings,
-- is a registration with a `name` that already is registered (see [B.2](#b2-known-deviations-from-the-specified-behavior), D9).
+- is a registration with a `name` that already is registered.
 
 The server MAY also respond with the error response if the maximum number of feeders is reached.
 
@@ -481,8 +481,7 @@ In version 1.0.0 the scope is **not** sent to the server in the registration. Th
 It therefore sends every `set` message to all registered feeders, and it is the feeder that decides whether to act on it
 ([section 7.1](#71-set)), or to drop it.
 A scope can be a whole tree or a branch of a tree. It is not possible to exclude a part of the tree or branch.
-The comparison is on whole path segments, so the scope `Vehicle` includes `Vehicle.Speed` but not `VehicleX.Speed`
-(the reference feeder compares characters only, see [B.2](#b2-known-deviations-from-the-specified-behavior), D14).
+The comparison is on whole path segments, so the scope `Vehicle` includes `Vehicle.Speed` but not `VehicleX.Speed`.
 
 ### 5.5 Connection
 
@@ -555,7 +554,7 @@ If no file exists the server sends no `update`.
 
 **Feeder behaviour.** For each element of `defaultList` whose `path` is in the feeder's scope the feeder SHOULD write a datapoint
 with `value` set to `default` and `ts` set to the current time, to the state storage ([section 4.4](#44-feeder-side)).
-It MUST NOT write the defaults of signals that are outside its scope, since they belong to another feeder, see [B.2](#b2-known-deviations-from-the-specified-behavior), D17.
+It MUST NOT write the defaults of signals that are outside its scope, since they belong to another feeder.
 A feeder that has just connected has an empty notification list, so no trigger is sent for these writes
 ([section 6.5](#65-feeder-to-server-subscription-trigger)).
 An element with a missing or empty `path` MUST be skipped, other elements of the list MUST still be processed.
@@ -605,9 +604,9 @@ it writes the signal to the state storage.
 
 The server sends `subscribe` when a client subscription that uses a `range`, `change` or `curvelog` filter is created
 (`timebased` subscriptions do not need triggers), for the paths that no earlier subscription has asked triggers for.
-It sends `unsubscribe` when a client unsubscribes, for the paths that no remaining subscription uses
-(the reference server does not do this when subscriptions end in other ways, see [B.2](#b2-known-deviations-from-the-specified-behavior), D11).
-The server MUST NOT send the messages with an empty list (but see [B.2](#b2-known-deviations-from-the-specified-behavior), D2).
+It sends `unsubscribe` when a client unsubscribes, for the paths that no remaining subscription uses.
+This includes subscriptions that end without a client unsubscribe request, i.e. when the client connection is closed or when a token or consent is cancelled.
+The server MUST NOT send the messages with an empty list.
 It sends them to **all** feeders, including those that are not responsible for the paths.
 
 A feeder that supports triggers MUST respond to **each** `subscribe` message with the acknowledgement
@@ -624,7 +623,7 @@ It does not name the paths, it is a statement of the capability of the feeder.
 There is no response to `unsubscribe`.
 A feeder that does not support triggers MAY ignore both messages, or respond to `subscribe` with a `status` that is not `ok`.
 A feeder MUST ignore members of `subscribe` and `unsubscribe` other than `action` and `path`:
-the reference server sends additional members in some situations ([B.2](#b2-known-deviations-from-the-specified-behavior), D3).
+a later version of this specification may add members.
 
 ### 6.5 Feeder to server: subscription trigger
 
@@ -702,7 +701,7 @@ This section describes how the server uses the trigger primitives. The behaviors
    - `curvelog`: the datapoint is a new sample for the curve logging algorithm.
 
    If the filter is satisfied, the server sends a notification to the client.
-   For `range` and `change` the filter is evaluated for the first path of the subscription only, see [B.2](#b2-known-deviations-from-the-specified-behavior), D18.
+   A subscription may have several paths. A trigger for a path is evaluated for that path, and the filter's baseline (the value of the previous evaluation, used by `change`) is kept per path. If any path satisfies the filter the notification contains the datapoints of all the paths of the subscription.
 6. When the last subscription that uses the paths is unsubscribed, the server sends `unsubscribe` to the feeders.
 
 ```
@@ -749,7 +748,7 @@ For this to work the signal must be written more often than the server polls, ot
 It finds out by sending `subscribe` messages, and if it receives no acknowledgement it concludes that triggers are not supported.
 The intent is that a server that has sent a small number of `subscribe` messages (5 in the reference server) without getting any acknowledgement stops sending them,
 and keeps polling. A server MUST NOT stop sending `subscribe` messages, or fall back to polling, as long as feeders acknowledge them.
-The reference server does not fully comply with this, see [B.2](#b2-known-deviations-from-the-specified-behavior), D4.
+The reference server counts only `subscribe` messages that are not acknowledged, and an acknowledgement resets the count.
 
 Consequences of the polling scheme, for the server and the state storage:
 - A signal that changes seldom is read many times without any news.
@@ -801,7 +800,7 @@ possible solutions. The ones that are known:
 | **Name agreed in advance** | The name is fixed on both sides before start, e.g. configured in the server in the file `uds-registration.json` (member `serverFeeder`) and set in the feeder code or by a startup parameter. No registration is needed, but a feeder cannot be added without a change of configuration, and there can be only one feeder per file name. | feederv2, feederv3, feeder-evic and feeder-rl (older interface versions, [B.3](#b3-history-of-the-feeder-interface)). |
 | **Name derived from the feeder name** | The socket file is `<directory>/<feeder name>.sock`. The names are stable over restarts of the server, which helps in a system where the feeder is started before the server. | Not used by the reference implementation. |
 
-The socket paths of the state storages are looked up in `uds-registration.json` in the working directory of the server, by tree root name (see [B.2](#b2-known-deviations-from-the-specified-behavior), D16).
+The socket paths of the state storages are looked up in `uds-registration.json` in the working directory of the server, by tree root name. The value used by the reference implementation, by the server and by its helper tools, is the wildcard root name `*`, which matches any tree, so a single entry with the root `*` holds the socket paths for all trees. Both registration files in this repository, `uds-registration.json` and `uds-registration.docker.json`, use it.
 The reference server assigns names of the form `/var/tmp/vissv2/feederReg<N>.sock`, where `N` is a counter that
 starts at 1 when the server starts and is incremented for every registration request it decodes, whether it succeeds or not.
 The name of the socket file of a feeder is thus not stable between runs, and a feeder MUST NOT save it.
@@ -827,8 +826,7 @@ unixsocketperm 777                        # tighten this in a product
 and clients select database index **1** (the index is not configurable in 1.0.0).
 Whether the data survives a restart of the daemon depends on the Redis persistence configuration. Plan for that the state storage is empty after a restart until the feeders have written the signals.
 The Redis state storage also needs a datapoint for the VIN, `Vehicle.VehicleIdentification.VIN`, if the MQTT transport protocol is used,
-which is provisioned by the helper `server/vissv2server/serviceMgr/redisVinFeeder`
-(see [B.2](#b2-known-deviations-from-the-specified-behavior), D12).
+which is provisioned by the helper `server/vissv2server/serviceMgr/redisVinFeeder`.
 
 **Memcached.** Started by `memcacheNativeInit.sh`: `memcached -d --unix-mask=755 --unix-socket=/var/tmp/vissv2/memcacheDB.sock`.
 Memcached is a cache. It may evict items when it runs out of memory, which a `Get` then reports as `viss-inline:Data-not-available`;
@@ -1014,31 +1012,45 @@ The following are known gaps that are candidates for a later version. They are n
 
 ### B.2 Known deviations from the specified behavior
 
-Where the reference implementation v3.3.0 does something other than what this specification says, the specification
-says what is intended, and the implementation is described here. They have been found by reading the code. Those that are marked *(tested)*
-have also been reproduced by a test of the functions concerned. None of them is changed by the publication of this document.
+Where the reference implementation does something other than what this specification says, the specification
+says what is intended, and the implementation is described here. They have been found by reading the code.
+Those marked *(tested)* have also been reproduced by a test of the functions concerned.
 
-| # | Section | Deviation in v3.3.0 |
-|---|---------|---------------------|
+The deviations D2-D4, D6, D7, D9-D12 and D14-D18 were found in release v3.3.0 and are corrected, see [B.2.2](#b22-corrected-deviations).
+D13 is corrected for Redis, Memcached and SQLite, and remains for Apache IoTDB.
+The ones that remain are described below. They are known and accepted, their numbers are kept as they are referred to in discussions.
+
+#### B.2.1 Remaining deviations
+
+| # | Section | Deviation |
+|---|---------|-----------|
 | D1 | [4.2](#42-abstraction-in-the-server), [4.3](#43-data-model) | `Set` of the SQLite adapter does not deliver the request to the feeder. It writes the *desired* columns `d_value`/`d_ts` of the table, which no feeder in the repository reads. The IoTDB adapter inserts the value into IoTDB directly. Set requests therefore have no effect on a vehicle with these two state storages. Redis and Memcached follow the specification. |
-| D2 | [6.4](#64-server-to-feeder-trigger-requests-and-acknowledgement) | When a new subscription uses only paths that already are on the server's list of paths with triggers, the server sends `{"action": "subscribe", "path":}`, which is not valid JSON, and a feeder discards it. No acknowledgement follows. *(tested)* |
-| D3 | [6.4](#64-server-to-feeder-trigger-requests-and-acknowledgement) | While the server regards triggers as not supported (see D4) it forwards the internal form of the subscribe message, which has the additional members `variant` and `subscriptionId`, and the full path list of the subscription, to the feeders. A feeder that ignores unknown members handles it as a normal `subscribe`. *(tested)* |
-| D4 | [7.4](#74-subscription-evaluation-and-polling-fallback) | The count of five `subscribe` messages is never reset, and an acknowledgement does not reset it. From the sixth subscription that has a `range`, `change` or `curvelog` filter, every second one (6th, 8th, 10th, ...) is dropped by the server, and is never sent to a feeder; the ones in between are forwarded in the form of D3, and a feeder that acknowledges makes the server regard triggers as supported again. *(tested, with a feeder that acknowledges every `subscribe`)* The paths of a dropped subscription are not on the notification list of the feeder, so it gets no triggers, and since the server has stopped polling after the first acknowledgement, such a subscription may never produce notifications. The server also stops its polling of `range` and `change` subscriptions when **any** feeder has acknowledged, for all subscriptions. |
 | D5 | [7.5](#75-lifecycle) | A feeder that registers after a subscription was created gets no `subscribe` for the paths of it. |
-| D6 | [3.4](#34-values), [6.3](#63-server-to-feeder-set) | The server composes the `set` message by string concatenation, without escaping `value`. A value that contains `"` or `\`, or that is a JSON array or object (arrays, structs), gives a message that is not valid JSON, and which is discarded by a feeder. *(tested)* The feeder side writes use a JSON serializer and are correct. |
-| D7 | [5.1](#51-overview) | The limit of 5 feeders is not enforced: the registration decoder gives every feeder channel index 0, which the server accepts without marking the slot busy, so all feeders share slot 0. Messages from all feeders still reach the server. The server's retry of a failed connect (`feederConnectRetry`) cannot be triggered for the same reason. *(tested)* |
 | D8 | [5.5](#55-connection) | The delay before the server connects is a fixed 3 seconds, and the server tries once. The feeder template accepts one connection only. |
-| D9 | [5.3](#53-messages) | A feeder name remains registered until the feeder deregisters. A feeder that restarts without having deregistered gets the error response, and since the template does not send `dereg` it cannot register under that name again. Moreover, the error response for a name clash does not reject the registration: the server still adds a second entry with the same name to its registry (and later tries to connect to the socket file it did not hand out), and a `dereg` of the name removes all entries with it. *(tested)* |
-| D10 | [5.3](#53-messages) | The deregistration response is `{"action": "dereg", "name": <name>}` with the name **unquoted**, which is not valid JSON. This specification defines the quoted form. |
-| D11 | [6.4](#64-server-to-feeder-trigger-requests-and-acknowledgement) | When subscriptions end for another reason than a client `unsubscribe` (the client connection is closed, or a token is cancelled), the server removes them without sending `unsubscribe` to the feeders. The notification list of the feeder is then not purged, and the feeder keeps sending triggers that the server ignores. |
-| D12 | [3.3](#33-datapoint), [8.2](#82-state-storage-deployment) | The helper `redisVinFeeder` writes the VIN as `{"val": ..., "ts": ...}`, but the datapoint format is `value`. |
-| D13 | [4.2](#42-abstraction-in-the-server) | The values for a state storage that cannot be read are `Data-error` (SQLite) and `Database-error` (Redis, Memcached), without the prefix `viss-inline:`. IoTDB returns an empty value and an empty `ts` for a signal without data, and the `ts` it returns is the text of the IoTDB timestamp column, which is not in the format of [section 3.3](#33-datapoint). |
-| D14 | [5.4](#54-feeder-scope) | `inFeederScope` compares the first characters, so the scope `Vehicle` also includes `VehicleX.Speed`. |
-| D15 | [4.5](#45-adding-a-state-storage) | The feeder accepts the value `none` for `-d/--statestorage`, but terminates at startup with "Unknown state storage type". |
-| D16 | [8.1](#81-socket-file-names-and-locations) | The server looks up the socket paths of Redis with the root `*`, but those of Memcached and history with the root `Vehicle` (`utils.GetUdsPath`). The file `uds-registration.json` has the root `*`, so with it Redis works and Memcached and history do not, and the file `uds-registration.docker.json` has the root `Vehicle`, so the opposite. *(tested)* |
-| D17 | [6.2](#62-server-to-feeder-default-values) | The feeder template writes **all** default values it receives, also those that are out of its scope. |
-| D18 | [7.3](#73-subscription-triggers) | For a subscription with several paths, the `range` and `change` filters are evaluated for the first path only, and a trigger for another path of the subscription does not cause an evaluation. |
+| D13 | [4.2](#42-abstraction-in-the-server) | The Apache IoTDB adapter does not follow the `Get` rules of section 4.2. If the query fails it returns `viss-inline:Data-not-available`, not `viss-inline:Database-error`, so an inaccessible database cannot be told from a signal without data. For a signal that has no data it returns an empty `value` and an empty `ts`, instead of `viss-inline:Data-not-available` and the current time, and the `ts` it returns for a signal that has data is the text of the IoTDB timestamp column, which is not in the format of [section 3.3](#33-datapoint). The other adapters (Redis, Memcached, SQLite) comply. |
 
+#### B.2.2 Corrected deviations
+
+Version 1.0.1 of this specification, and the changes to the reference implementation that were made together with it, correct the following.
+The specification text already described the intended behavior, so these are changes to the implementation only.
+
+| # | Section | Deviation in v3.3.0 | Correction |
+|---|---------|---------------------|-----------|
+| D2 | [6.4](#64-server-to-feeder-trigger-requests-and-acknowledgement) | When a new subscription used only paths that already had triggers, the server sent `{"action": "subscribe", "path":}`, which is not valid JSON. | The message is not sent, and it is not counted in the probe of [7.4](#74-subscription-evaluation-and-polling-fallback). |
+| D3 | [6.4](#64-server-to-feeder-trigger-requests-and-acknowledgement) | When the server regarded triggers as not supported it forwarded the internal form of the subscribe message, with the additional members `variant` and `subscriptionId`. | Feeders only get the documented form. |
+| D4 | [7.4](#74-subscription-evaluation-and-polling-fallback) | The count of five `subscribe` messages was never reset, so from the sixth subscription every second one was dropped, also when a feeder acknowledged. Those subscriptions got no triggers. | Only unacknowledged messages are counted, and an acknowledgement resets the count. |
+| D6 | [3.4](#34-values), [6.3](#63-server-to-feeder-set) | The `set` message was built by string concatenation, so a value with `"` or `\`, or an array or struct value, gave invalid JSON that a feeder discards. | `path`, `value` and `ts` are JSON encoded. |
+| D7 | [5.1](#51-overview) | All feeders shared channel slot 0, so the limit of five feeders was not enforced. | Each feeder gets a slot of its own, and a registration beyond the limit gets the error response. |
+| D9 | [5.3](#53-messages) | A registration with a registered name got the error response, but the server added a second entry with that name. | The request is rejected, and nothing is added. |
+| D10 | [5.3](#53-messages) | The deregistration response had the name unquoted, which is not valid JSON. | The name is quoted, and all names in responses are JSON encoded. |
+| D11 | [6.4](#64-server-to-feeder-trigger-requests-and-acknowledgement) | A subscription that ended because the client connection was closed, or a token or consent was cancelled, did not make the server send `unsubscribe`, so the notification list of the feeder was not purged. | The server sends the same internal unsubscribe as for a client unsubscribe request. |
+| D12 | [3.3](#33-datapoint), [8.2](#82-state-storage-deployment) | `redisVinFeeder` wrote the VIN as `{"val": ..., "ts": ...}`, so it was read as an empty value. | It writes `{"value": ..., "ts": ...}`. |
+| D13 | [4.2](#42-abstraction-in-the-server) | A state storage that could not be read gave the `value` `Data-error` (SQLite) or `Database-error` (Redis, Memcached), without the prefix `viss-inline:`. | The Redis, Memcached and SQLite adapters return `viss-inline:Database-error`. The IoTDB adapter is unchanged, see B.2.1. |
+| D14 | [5.4](#54-feeder-scope) | `inFeederScope` compared characters, so the scope `Vehicle` also included `VehicleX.Speed`. | It compares whole path segments. |
+| D15 | [4.5](#45-adding-a-state-storage) | The feeder accepted `none` for `-d/--statestorage`, but terminated at startup. | `none` is removed from the selector. |
+| D16 | [8.1](#81-socket-file-names-and-locations) | Redis was looked up with the root `*`, Memcached and history with `Vehicle`, and the docker registration file had the root `Vehicle`, so each file broke some lookups. | All lookups use `*`, and the docker file has the root `*`. |
+| D17 | [6.2](#62-server-to-feeder-default-values) | The feeder template wrote all defaults it received, also those outside its scope. | It writes only the defaults of signals in its scope. |
+| D18 | [7.3](#73-subscription-triggers) | The `range` and `change` filters were evaluated for the first path of a subscription only. | Every path is evaluated, with a baseline per path. |
 ### B.3 History of the feeder interface
 
 From `feeder/README.md`. The versions are not backward compatible with each other, and this specification describes version 4.

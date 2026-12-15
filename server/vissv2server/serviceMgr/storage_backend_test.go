@@ -26,6 +26,7 @@
 package serviceMgr
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -243,4 +244,56 @@ func TestHandleServiceSet_WithFailingBackend(t *testing.T) {
 			t.Fatalf("handleServiceSet did not reply on dataChan")
 		}
 	})
+}
+
+// The set message is sent to a feeder as one line of JSON, so it must be valid JSON whatever the
+// value is, and the feeder must get the value back exactly as the client gave it (southbound API D6).
+func TestBuildFeederSetMessage_IsValidJsonForAnyValue(t *testing.T) {
+	values := []string{
+		`50`,
+		`say "hi"`,
+		`back\slash`,
+		`{"lat":"1.0","lon":"2.0"}`,
+		`["118","95","75"]`,
+		"line1\nline2",
+		``,
+	}
+	for _, v := range values {
+		msg := buildFeederSetMessage("Vehicle.X", v, "2026-12-14T10:18:34.749Z")
+		var parsed struct {
+			Action string `json:"action"`
+			Data   struct {
+				Path string `json:"path"`
+				Dp   struct {
+					Value string `json:"value"`
+					Ts    string `json:"ts"`
+				} `json:"dp"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal([]byte(msg), &parsed); err != nil {
+			t.Errorf("value %q: message is not valid JSON: %v\n%s", v, err, msg)
+			continue
+		}
+		if parsed.Action != "set" || parsed.Data.Path != "Vehicle.X" || parsed.Data.Dp.Value != v || parsed.Data.Dp.Ts != "2026-12-14T10:18:34.749Z" {
+			t.Errorf("value %q: round trip gave %+v", v, parsed)
+		}
+		if strings.Contains(msg, "\n") {
+			t.Errorf("value %q: message contains a line feed, which is the message delimiter: %q", v, msg)
+		}
+	}
+}
+
+func TestRedisAndMemcacheBackendSet_StructValueGivesValidMessage(t *testing.T) {
+	for name, mk := range map[string]func(chan string) StorageBackend{
+		"redis":    func(c chan string) StorageBackend { return newRedisBackend(nil, c) },
+		"memcache": func(c chan string) StorageBackend { return newMemcacheBackend(nil, c) },
+	} {
+		feeder := make(chan string, 1)
+		if ts := mk(feeder).Set("Vehicle.X", `{"a":"b"}`); ts == "" {
+			t.Fatalf("%s: Set failed", name)
+		}
+		if msg := <-feeder; !json.Valid([]byte(msg)) {
+			t.Errorf("%s: message is not valid JSON: %s", name, msg)
+		}
+	}
 }

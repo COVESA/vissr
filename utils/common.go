@@ -45,6 +45,13 @@ const InlineErrorPrefix = "viss-inline:"
 // requested path (e.g. never set, or the backend query/lookup failed).
 const InlineErrorDataNotAvailable = InlineErrorPrefix + "Data-not-available"
 
+// InlineErrorDatabaseError is the in-line error value used when the state
+// storage could not be accessed, as opposed to being accessed and having no
+// datapoint for the path (InlineErrorDataNotAvailable). Like
+// InlineErrorDataConversionFailed it is a VISSR extension of the convention
+// and is not defined by the VISS specification (southbound API 3.4.1).
+const InlineErrorDatabaseError = InlineErrorPrefix + "Database-error"
+
 // InlineErrorDataConversionFailed is the in-line error value used when a
 // value could be read from or was received for a signal, but a required
 // north/south domain-value conversion (e.g. a feeder's enum or linear
