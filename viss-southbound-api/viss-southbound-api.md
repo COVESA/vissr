@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Version** | 1.0.1 |
+| **Version** | 1.1.0 |
 | **Status** | Draft, derived from the VISSR reference implementation (release v3.3.0), with the deviations D2-D4, D6, D7, D9-D12 and D14-D18 of that release corrected, and D13 corrected for all state storages but Apache IoTDB, see [Annex B](#annex-b-implementation-notes-and-known-deviations-in-v330-informative) |
 | **Copyright** | (C) 2026 Ford Motor Company. Licensed under the license in the LICENSE file of this repository. |
 
@@ -40,15 +40,29 @@ The southbound API consists of three interfaces:
 | Feeder registration interface | feeder and server | Unix domain socket (UDS) | [section 5](#5-feeder-registration-interface) |
 | Server-feeder channel | server and feeder | Unix domain socket (UDS) | [section 6](#6-server-feeder-channel) |
 
-### 1.2 Scope of version 1.0.0
+**Who should read what.** There are two ways to connect the VISSR tech stack to a vehicle system, and the one that is chosen
+decides how much of this document is relevant.
 
-Version 1.0.0 specifies the interface as it is realized by the VISSR server and the VISSR feeder template
+| If you ... | then ... |
+|------------|----------|
+| implement a **complete feeder**, or another component on the southbound side (a state storage adapter, a server side component) | the **entire document** is relevant. Chapters 3-7 are normative, chapter 8 contains guidelines. |
+| use the **feeder template `feederv4`** and implement **only the vehicle client**, the part that talks to the vehicle's own interface (CAN, FlexRay, Ethernet, ...) | read [section 8.4.1](#841-vehicle-client-interface-implementation). It is normative for you, and it contains what you need to implement the vehicle client; it refers to other sections for background only. The rest of the document describes what the template already does, and may be regarded as informative. [Chapter 2](#2-architecture-and-design-rationale) gives the overview if you want to know the context. |
+
+The second alternative is the shortest path to a working stack, as the template already realizes everything in chapters 3-7:
+the registration, the channel to the server, the state storage writes, the triggers, the scope handling and the
+conversion between the vehicle and VSS data domains.
+
+### 1.2 Scope of version 1.1.0
+
+Version 1.1.0 specifies the interface as it is realized by the VISSR server and the VISSR feeder template
 `feeder/feeder-template/feederv4`, for the VISS **Data** information type, that is signal values that are read, written
 and subscribed to.
-The following are out of scope for 1.0.0:
+It also specifies the interface between the feeder template and the *vehicle client* that a developer adds to it
+([section 8.4.1](#841-vehicle-client-interface-implementation)).
+The following are out of scope for 1.1.0:
 
 - The northbound API and the VISSR server internals, except where they are visible on the southbound side.
-- The interface between a feeder and the underlying vehicle system (CAN, FlexRay, Ethernet, etc.), which is OEM specific.
+- The interface between a vehicle client, or a feeder, and the underlying vehicle system (CAN, FlexRay, Ethernet, etc.), which is OEM specific.
 - The conversion of data between the vehicle domain and the VSS domain, which is internal to a feeder
   (see [section 8.5](#85-data-conversion)).
 - Remote invocation of vehicle services (the `invoke` action), which is reserved for a later version
@@ -62,7 +76,8 @@ and "OPTIONAL" are to be interpreted as described in [RFC 2119](https://www.rfc-
 [RFC 8174](https://www.rfc-editor.org/rfc/rfc8174) when, and only when, they appear in all capitals.
 
 Sections are **normative** unless marked *informative*. Section 8 (Guidelines) and the annex on implementation
-notes (Annex B) are informative.
+notes (Annex B) are informative, with the exception of [section 8.4.1](#841-vehicle-client-interface-implementation),
+which is normative for those who implement a vehicle client for the feeder template.
 
 JSON examples are formatted for readability; on the wire a message is a single line, see [section 3.5](#35-message-framing).
 
@@ -72,6 +87,8 @@ JSON examples are formatted for readability; on the wire a message is a single l
 |------|---------|
 | **Server** | The VISSR server. The part that is visible on the southbound side is the *service manager* (`serviceMgr`). |
 | **Feeder** | A software component that moves data between the vehicle's native data domain and the VSS domain, using the state storage and the server-feeder channel. |
+| **Feeder template** | The VISSR feeder `feeder/feeder-template/feederv4`. It is a complete feeder, except that the connection to the vehicle is simulated, and that part is meant to be replaced. |
+| **Vehicle client** | The part of a feeder that exchanges data with the vehicle's own interface (CAN, FlexRay, ...). In the feeder template it is the only vehicle specific part, see [section 8.4.1](#841-vehicle-client-interface-implementation). |
 | **State storage** | A database that holds the latest value of every signal, together with the time it was written. Also called data store. |
 | **Signal** | A leaf node in a VSS (or other HIM) tree, identified by its dot-separated path. |
 | **Datapoint** | A value and the timestamp of that value, see [section 3.3](#33-datapoint). |
@@ -226,7 +243,7 @@ The `value` member is always a **string**, whatever the VSS datatype of the sign
 | string | the string | `"Hello"` |
 | enumerated (as defined by the vehicle domain) | the VSS representation, after conversion | `"LOCK"` |
 
-The representation of arrays and structs in the `value` string is not defined in version 1.0.0, other than that it is a string.
+The representation of arrays and structs in the `value` string is not defined in this version, other than that it is a string.
 The reference implementation uses a JSON text, e.g. `["118","95","75"]` or `{"lat":"1.0","lon":"2.0"}`.
 Such a value MUST be escaped when it is put into a JSON message.
 
@@ -384,7 +401,7 @@ To support a new database technology:
 4. Describe in [section 8.2](#82-state-storage-deployment) how the database is installed, configured and
    provisioned.
 
-The startup parameters, in version 1.0.0:
+The startup parameters:
 
 | Component | Parameter | Values | Default |
 |-----------|-----------|--------|---------|
@@ -477,7 +494,7 @@ The scope is a configuration of the feeder, the reference feeder reads it, and i
 ```json
 {"name": "VehicleFeeder", "infoType": "Data", "scope": ["Vehicle", "Server"]}
 ```
-In version 1.0.0 the scope is **not** sent to the server in the registration. The server does not know which feeder is responsible for a signal.
+In this version the scope is **not** sent to the server in the registration. The server does not know which feeder is responsible for a signal.
 It therefore sends every `set` message to all registered feeders, and it is the feeder that decides whether to act on it
 ([section 7.1](#71-set)), or to drop it.
 A scope can be a whole tree or a branch of a tree. It is not possible to exclude a part of the tree or branch.
@@ -668,7 +685,7 @@ There is no response.
    so clients read the new value when the vehicle has changed it, and the feeder then has written it by the procedure of [section 7.2](#72-state-update).
 6. Messages are delivered over a stream, so they arrive in the order that the server sent them. A feeder MUST process the `set` messages in that order, for
    one signal at least.
-7. In version 1.0.0 the feeder has no means to tell the server that it could not, or did not want to, perform a Set. A client sees the failure
+7. In this version the feeder has no means to tell the server that it could not, or did not want to, perform a Set. A client sees the failure
    as that the value in the state storage does not change.
 
 ### 7.2 State update
@@ -769,7 +786,7 @@ retry the registration ([section 8.3](#83-feeder-robustness)).
 then it sends the `update` messages if there are any ([section 6.2](#62-server-to-feeder-default-values)).
 After that the feeder sends and receives all messages on the channel.
 A feeder that connects after clients have created subscriptions does **not** receive `subscribe` messages for them.
-In version 1.0.0 the server only sends `subscribe` for the new paths of each subscription. See [B.2](#b2-known-deviations-from-the-specified-behavior), D5.
+In this version the server only sends `subscribe` for the new paths of each subscription. See [B.2](#b2-known-deviations-from-the-specified-behavior), D5.
 
 **Deregistration.** A feeder deregisters ([section 5.3](#53-messages)). The server closes the channel and forgets the feeder.
 The data that the feeder has written to the state storage stays there, with its old timestamp.
@@ -823,7 +840,7 @@ port 0                                    # no TCP, UDS only
 unixsocket /var/tmp/vissv2/redisDB.sock
 unixsocketperm 777                        # tighten this in a product
 ```
-and clients select database index **1** (the index is not configurable in 1.0.0).
+and clients select database index **1** (the index is not configurable in this version).
 Whether the data survives a restart of the daemon depends on the Redis persistence configuration. Plan for that the state storage is empty after a restart until the feeders have written the signals.
 The Redis state storage also needs a datapoint for the VIN, `Vehicle.VehicleIdentification.VIN`, if the MQTT transport protocol is used,
 which is provisioned by the helper `server/vissv2server/serviceMgr/redisVinFeeder`.
@@ -885,6 +902,182 @@ replaces. The server side client is the realization of this document, and can be
 ```
 
 See `feeder/feeder-template/README.md` and the README of the respective feeder.
+The map and scale function is realized in the template, so the vehicle client does not do any conversion.
+A developer who uses the template implements the vehicle client only, which is described in [section 8.4.1](#841-vehicle-client-interface-implementation).
+
+#### 8.4.1 Vehicle client interface implementation
+
+*This section is normative for those who use the feeder template and implement a vehicle client for it.*
+Everything that the template already does, which is the rest of this document, is then informative.
+A vehicle client is correct if it follows the requirements of [8.4.1.3](#8413-requirements-on-the-vehicle-client),
+whatever the vehicle interface is.
+
+##### 8.4.1.1 What the template provides
+
+The feeder template (`feeder/feeder-template/feederv4`) realizes the following, so a vehicle client does not have to:
+
+| Provided by the template | Described in |
+|--------------------------|--------------|
+| Registration with the server, listening for and accepting the server's connection, and the framing of the messages on the channel | [5](#5-feeder-registration-interface), [6](#6-server-feeder-channel), [3.5](#35-message-framing) |
+| Scope check of `set` messages, so that the vehicle client only gets the ones that are for its feeder | [5.4](#54-feeder-scope), [7.1](#71-set) |
+| Writing datapoints to the state storage, with the timestamp, and the choice of state storage | [4.4](#44-feeder-side) |
+| The notification list, and the triggers to the server | [6.4](#64-server-to-feeder-trigger-requests-and-acknowledgement), [6.5](#65-feeder-to-server-subscription-trigger) |
+| Writing of default values | [6.2](#62-server-to-feeder-default-values) |
+| Conversion of names and values between the vehicle and the VSS domains | [8.5](#85-data-conversion) |
+
+##### 8.4.1.2 The interface
+
+The vehicle client is a function that the template starts as a goroutine, and which the template connects to the rest of the feeder with two Go channels.
+Its signature is the following, where `FeederMap` is the type of an entry of the map file, which the vehicle client may ignore:
+
+```go
+func initVehicleInterfaceMgr(fMap []FeederMap, inputChan chan DomainData, outputChan chan DomainData)
+```
+
+The unit of data on both channels is
+```go
+type DomainData struct {
+    Name  string // the name of the signal
+    Value string // the value of the signal, always a string
+}
+```
+
+| Channel | Direction | The vehicle client | `Name` is | `Value` is | Capacity |
+|---------|-----------|--------------------|-----------|------------|----------|
+| `inputChan` | vehicle to feeder | **sends** on it | the name of the signal in the **vehicle domain** | the value in the vehicle domain, in the vehicle domain's units | 3 |
+| `outputChan` | feeder to vehicle | **receives** from it | the name of the signal in the **vehicle domain** | the value in the vehicle domain, in the vehicle domain's units | 3 |
+
+The names are the ones of the *vehicle domain* in both directions, the template converts to and from the VSS names and values.
+Note that the channel names are those of the feeder: *input* is what comes into the feeder from the vehicle.
+There is no timestamp, the feeder sets it when it writes to the state storage ([section 3.3](#33-datapoint)).
+There is no error channel.
+
+What the template does with the data between the channels and the server side:
+
+| Direction | Data | Result |
+|-----------|------|--------|
+| vehicle to VSS | a name that is in the map file | `Name` becomes the VSS path, and `Value` is converted to the VSS representation. The datapoint is written to the state storage, and a trigger is sent if the path is on the notification list. |
+| vehicle to VSS | a name that is in the map file, but a value that cannot be converted | The datapoint is written with the value `viss-inline:Data-conversion-failed`, see [3.4.1](#341-in-line-error-values). |
+| vehicle to VSS | a name that is **not** in the map file | The datapoint is written under that name, with the value `viss-inline:Data-conversion-failed`. See [B.2](#b2-known-deviations-from-the-specified-behavior), D20. |
+| vehicle to VSS | an empty `Name` | Ignored. |
+| VSS to vehicle | a `set` message for a signal in the scope of the feeder, and in the map file | The vehicle client gets `Name` as the vehicle domain name, and the converted `Value`. |
+| VSS to vehicle | a signal in the scope, but a value that cannot be converted, or a signal that is not in the map file | The vehicle client gets a `Value` that begins with `viss-inline:`. `Name` is the vehicle name or, for a signal that is not in the map file, the VSS path. |
+| both | no map file, or one without entries | No conversion: names and values are passed on as they are. |
+
+The map file has an entry for each signal in *both* directions, with the VSS path and with the vehicle name, so a name that is given in the wrong domain is converted the wrong way.
+
+##### 8.4.1.3 Requirements on the vehicle client
+
+**Receiving data from the feeder (`outputChan`)**
+
+1. The vehicle client MUST read `outputChan` for as long as the feeder runs, also when it has nothing to send.
+   The feeder handles both directions in one loop. If nothing reads `outputChan`, the loop stops after a few messages and then the
+   feeder neither gets data from the vehicle nor handles any more Set requests.
+2. The vehicle client MUST discard a message from `outputChan` that has an empty `Name`, or a `Value` that begins with `viss-inline:`
+   ([section 3.4.1](#341-in-line-error-values)). It is a request that could not be converted, and it MUST NOT be sent to the vehicle.
+3. The vehicle client SHOULD NOT assume that the Set is performed when it has been sent to the vehicle: the vehicle may refuse it, or perform it later.
+   The state storage is updated when the vehicle reports the value, see requirement 9.
+4. The vehicle client SHOULD send the messages to the vehicle in the order it received them. The template delivers them in the order that the
+   server sent them ([section 7.1](#71-set)). A *Multiple Data Update* arrives as one message per signal, and the vehicle client cannot tell that they belong together.
+
+**Sending data to the feeder (`inputChan`)**
+
+5. The vehicle client MUST send on `inputChan` and receive from `outputChan` in different goroutines, or else send without blocking
+   (a `select` with a `default`) and then drop what does not fit. The feeder's loop blocks when it sends to the vehicle client while the client is blocked on a send to the
+   feeder. A vehicle client that has a single goroutine with a blocking send stops the feeder in this way.
+6. The vehicle client MUST send the name of the signal as it is written in the *vehicle domain column* of the map file. It SHOULD NOT send a name
+   that is not in the map file, since the template then writes it to the state storage as it is (D20). A vehicle signal that has no VSS signal is simply not sent.
+7. The vehicle client MUST send the value as a string, in the vehicle domain's representation that the scaling file expects:
+   a decimal number for a signal with a linear conversion, the vehicle's enumeration value for a signal with an enumeration conversion.
+   A signal that has no conversion in the scaling file is passed on unchanged, so its value must already be in the VSS representation ([section 3.4](#34-values)),
+   for example `true` or `false` for a boolean.
+8. The vehicle client MUST send a value when the vehicle reports it, and it SHOULD send the current value of each signal at startup, so that a Get request does not get
+   `viss-inline:Data-not-available`. It SHOULD NOT send the same value again and again at a high rate, since every value results in a state storage write and, for a signal that
+   is on the notification list, a trigger ([section 7.2](#72-state-update)).
+9. The vehicle client MUST send the value that the vehicle reports *after* it has acted on a Set request. That is how the state storage, and thus the clients, learn the result ([section 7.1](#71-set)).
+10. The vehicle client MUST NOT close either channel.
+    Until the server has connected to the feeder (a few seconds after registration, [section 5.5](#55-connection)) the feeder
+    cannot write to the state storage, and it takes only a few messages from `inputChan` before it stops reading it. A vehicle client that sends
+    in this period, as it does if the vehicle reports constantly, is therefore held up by a blocking send (which is fine, in a goroutine of its own, requirement 5)
+    and loses what it sends with a non-blocking send, which is also fine, since the current values are sent again.
+
+A vehicle signal that becomes unavailable is not reported, as there is no error channel in this version. The last value then stays in the state storage with its old timestamp ([section 7.5](#75-lifecycle)).
+
+##### 8.4.1.4 How to add a vehicle client to the template
+
+1. Copy the directory `feeder/feeder-template/feederv4` to a directory of your own.
+2. Replace the function `initVehicleInterfaceMgr` in `feederv4.go`, which is a simulator, by one that has the same signature, and the behavior that is described above.
+   The rest of the template, including `main`, is then used as it is. The simulator's helper functions may be removed or left, they are not called any more.
+3. Create the map and scaling files with the [Domain Conversion Tool](../tools/DomainConversionTool) and give them to the feeder with `-m` and `-s`.
+   If the vehicle client already delivers VSS names and values, run the feeder without map file, and no conversion is done.
+4. Give the feeder a name and a scope in `feederConfig.json` (`-c`, [section 5.4](#54-feeder-scope)), and give it the same state storage as the server (`-d`, `-f`, [section 4.5](#45-adding-a-state-storage)).
+   Leave `-i` at its default value `internal`, the other value is for a simulation that uses a file with VSS data.
+5. Start the state storage, then the server, and then the feeder. The template registers once, so the server must be running ([section 7.5](#75-lifecycle), and D19 in [B.2](#b2-known-deviations-from-the-specified-behavior)).
+
+A skeleton of a vehicle client follows. The functions `openVehicleBus` and the methods of `vehicleBus` are the vehicle specific parts that are to be written, the rest realizes the requirements above.
+
+```go
+package main
+
+import (
+	"errors"
+	"os"
+	"strings"
+
+	"github.com/covesa/vissr/utils"
+)
+
+// vehicleBus is the vehicle specific part, e.g. a CAN or a FlexRay interface.
+type vehicleBus interface {
+	// Read blocks until the vehicle reports a signal, and returns its vehicle domain name and value.
+	Read() (name string, value string, err error)
+	// Write requests the vehicle to set the signal to the value.
+	Write(name string, value string) error
+}
+
+// openVehicleBus connects to the vehicle interface. To be written.
+func openVehicleBus() (vehicleBus, error) {
+	return nil, errors.New("openVehicleBus is not implemented")
+}
+
+func initVehicleInterfaceMgr(fMap []FeederMap, inputChan chan DomainData, outputChan chan DomainData) {
+	bus, err := openVehicleBus()
+	if err != nil {
+		utils.Error.Printf("initVehicleInterfaceMgr: cannot open the vehicle interface, err = %s", err)
+		os.Exit(1)
+	}
+	go func() { // vehicle to feeder: a goroutine of its own, so that outputChan is always read
+		for {
+			name, value, err := bus.Read()
+			if err != nil {
+				utils.Error.Printf("initVehicleInterfaceMgr: read from the vehicle failed, err = %s", err)
+				return // or reconnect
+			}
+			inputChan <- DomainData{Name: name, Value: value}
+		}
+	}()
+	for out := range outputChan { // feeder to vehicle
+		if len(out.Name) == 0 || strings.HasPrefix(out.Value, utils.InlineErrorPrefix) {
+			continue // a Set request that could not be converted, it must not reach the vehicle
+		}
+		if err := bus.Write(out.Name, out.Value); err != nil {
+			utils.Error.Printf("initVehicleInterfaceMgr: write to the vehicle failed, err = %s", err)
+		}
+	}
+}
+```
+
+Requirement 5 is met by the reader being a goroutine of its own, and requirement 2 by the check in the loop.
+A vehicle interface where a write may take a long time should do the writes in a goroutine of their own as well,
+with a queue, so that `outputChan` is read at a steady pace.
+
+##### 8.4.1.5 Testing a vehicle client
+
+- Test it without the server by calling `initVehicleInterfaceMgr` in a test with two channels of capacity 3, and a fake `vehicleBus`.
+  Check that it drops `viss-inline:` messages, that it still reads `outputChan` while it is blocked sending on `inputChan` (let nothing read the other side), and that it passes signals both ways.
+- Test the conversion with `convertDomainData` and the real map and scaling files, which is the same code that the feeder runs.
+- Test the whole stack with the server, and a client that does a Get, a Subscribe with a `change` filter, and a Set ([section 8.7](#87-testing-a-feeder)).
+
 ### 8.5 Data conversion
 
 Conversion between the vehicle domain and VSS is the responsibility of the feeder, and is not visible in the southbound API:
@@ -929,11 +1122,12 @@ The specification uses [semantic versioning](https://semver.org/) `MAJOR.MINOR.P
   that implements `X.Z`, for the features that both have.
 - A **MAJOR** change is not backward compatible.
 
-This document is version **1.0.0**. Version 1.0.0 has no version negotiation, a component cannot find out the version of the other.
+This document is version **1.1.0**. Versions 1.0.0 and 1.1.0 have no version negotiation, a component cannot find out the version of the other.
+Version 1.1.0 adds [section 8.4.1](#841-vehicle-client-interface-implementation) and the text that refers to it. The messages and the data model of 1.0.1 are unchanged.
 
 ### 9.2 Rules for extension
 
-To make future minor versions backward compatible, a component that implements 1.0.0 MUST follow these rules, which are also part of this version:
+To make future minor versions backward compatible, a component that implements 1.0.0 or later MUST follow these rules, which are also part of this version:
 1. A receiver MUST ignore members of a message that it does not know ([section 3.5](#35-message-framing)).
 2. A receiver MUST discard a message with an `action` that it does not know, and MUST continue with the next message.
 3. A new action, or a new member that changes behavior, introduced in a later version MUST be optional and be accompanied by a way for the peers to tell that they support it, so that a peer that implements 1.0.0 continues to work.
@@ -942,7 +1136,7 @@ To make future minor versions backward compatible, a component that implements 1
 
 ### 9.3 Reserved
 
-The following are reserved for later versions, and MUST NOT be used in 1.0.0 for any other purpose:
+The following are reserved for later versions, and MUST NOT be used for any other purpose in version 1.x:
 - the action `invoke` on the server-feeder channel, and the information type `Service`, for vehicle services,
 - the member `infoType` and the member `scope` of the registration request,
 - the prefix `viss-inline:` of values ([section 3.4.1](#341-in-line-error-values)).
@@ -951,7 +1145,7 @@ The reference feeder reads `infoType` (the only value is `Data`) and `scope` fro
 
 ### 9.4 Candidate extensions
 
-The following are known gaps that are candidates for a later version. They are not part of 1.0.0, and the list is not a plan.
+The following are known gaps that are candidates for a later version. They are not part of this version, and the list is not a plan.
 - Sending the scope, and the information type, in the registration request, so that the server can route `set` and `subscribe` messages
   only to the feeders concerned.
 - A response from the feeder to a `set` message, so that a failure can be reported to the client.
@@ -1018,6 +1212,7 @@ Those marked *(tested)* have also been reproduced by a test of the functions con
 
 The deviations D2-D4, D6, D7, D9-D12 and D14-D18 were found in release v3.3.0 and are corrected, see [B.2.2](#b22-corrected-deviations).
 D13 is corrected for Redis, Memcached and SQLite, and remains for Apache IoTDB.
+D19 and D20 were found when section 8.4.1 was written, and are not corrected.
 The ones that remain are described below. They are known and accepted, their numbers are kept as they are referred to in discussions.
 
 #### B.2.1 Remaining deviations
@@ -1028,6 +1223,8 @@ The ones that remain are described below. They are known and accepted, their num
 | D5 | [7.5](#75-lifecycle) | A feeder that registers after a subscription was created gets no `subscribe` for the paths of it. |
 | D8 | [5.5](#55-connection) | The delay before the server connects is a fixed 3 seconds, and the server tries once. The feeder template accepts one connection only. |
 | D13 | [4.2](#42-abstraction-in-the-server) | The Apache IoTDB adapter does not follow the `Get` rules of section 4.2. If the query fails it returns `viss-inline:Data-not-available`, not `viss-inline:Database-error`, so an inaccessible database cannot be told from a signal without data. For a signal that has no data it returns an empty `value` and an empty `ts`, instead of `viss-inline:Data-not-available` and the current time, and the `ts` it returns for a signal that has data is the text of the IoTDB timestamp column, which is not in the format of [section 3.3](#33-datapoint). The other adapters (Redis, Memcached, SQLite) comply. |
+| D19 | [8.4.1.4](#8414-how-to-add-a-vehicle-client-to-the-template), [8.3](#83-feeder-robustness) | The feeder template registers once. If the server is not running, `feederRegister` returns an empty socket file name and the template carries on with it, instead of retrying the registration, so the feeder never gets a connection from the server and has to be restarted. *(the empty result is tested, what follows is from reading the code)* |
+| D20 | [8.4.1.2](#8412-the-interface) | A name from the vehicle client that is not in the map file is not dropped. The template writes a datapoint under that name, with the value `viss-inline:Data-conversion-failed`, to the state storage, so the vehicle's own signal names end up in the state storage. *(the conversion is tested, the write follows from reading the code)* |
 
 #### B.2.2 Corrected deviations
 
