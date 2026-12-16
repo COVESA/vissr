@@ -4,17 +4,17 @@ These two Python scripts help prepare input files for the COVESA VISSR
 [Domain Conversion Tool (DCT)](https://covesa.github.io/vissr/tools/#domain-conversion-tool),
 starting from a full VSS-tools YAML tree export.
 
-They require Python 3 and the `pyyaml` package (`pip install pyyaml`).
+They require Python 3 only (standard library, no extra packages).
 
 ## Overview of the DCT input files
 
 The DCT takes three YAML files as input:
 
-1. **Northbound domain file** — signal descriptions for the VSS domain, flat
+1. **Northbound domain file** â€” signal descriptions for the VSS domain, flat
    (leaf signals only, no branch nodes), with a `Domain: <name>` header.
-2. **Southbound domain file** — signal descriptions for the vehicle/CAN
+2. **Southbound domain file** â€” signal descriptions for the vehicle/CAN
    domain, same flat format, with its own `Domain: <name>` header.
-3. **Mapping file** — pairs up `North:`/`South:` signal names between the two
+3. **Mapping file** â€” pairs up `North:`/`South:` signal names between the two
    domains.
 
 A raw VSS-tools export (e.g. `Vehicle-VSSv6.1.yaml`) is a full tree with
@@ -30,13 +30,13 @@ removes all `type: branch` nodes and adds a `Domain: <name>` header.
 
 ```powershell
 # Write to a new file (recommended, keeps your original export untouched)
-python scripts\dct_strip_branches.py Vehicle-VSSv7.0.yaml VSSv7.0 -o Vehicle-VSSv7.0-flat.yaml
+python dct_strip_branches.py Vehicle-VSSv7.0.yaml VSSv7.0 -o Vehicle-VSSv7.0-flat.yaml
 
 # Or overwrite the input file in place (make your own backup first!)
-python scripts\dct_strip_branches.py Vehicle-VSSv7.0.yaml VSSv7.0 --in-place
+python dct_strip_branches.py Vehicle-VSSv7.0.yaml VSSv7.0 --in-place
 ```
 
-Run `python scripts\dct_strip_branches.py --help` for full details.
+Run `python dct_strip_branches.py --help` for full details.
 
 ### 2. `dct_generate_southbound.py`
 
@@ -47,13 +47,13 @@ Takes a (flattened or full-tree) northbound YAML file and generates:
   northbound signal with its generated southbound name.
 
 ```powershell
-python scripts\dct_generate_southbound.py Vehicle-VSSv7.0.yaml `
+python dct_generate_southbound.py Vehicle-VSSv7.0.yaml `
     --nbd-name VSSv7.0 --sbd-name CANv7.0 `
     --can-out Vehicle-CANv7.0.yaml `
     --map-out Map-VSSv7.0-CANv7.0.yaml
 ```
 
-Run `python scripts\dct_generate_southbound.py --help` for full details.
+Run `python dct_generate_southbound.py --help` for full details.
 
 Only leaf signals (non-branch) are ever included in the southbound/mapping
 output, even if you pass in a full tree with branch nodes still present.
@@ -82,13 +82,13 @@ mapping.
    `Vehicle-VSSv7.0.yaml`.
 2. Flatten it into DCT northbound format:
    ```powershell
-   python scripts\dct_strip_branches.py Vehicle-VSSv7.0.yaml VSSv7.0 --in-place
+   python dct_strip_branches.py Vehicle-VSSv7.0.yaml VSSv7.0 --in-place
    ```
    (Keep your own backup of the original full-tree export if you might need
-   it again later — the DCT process only needs the flattened version.)
+   it again later â€” the DCT process only needs the flattened version.)
 3. Generate the southbound domain + mapping files:
    ```powershell
-   python scripts\dct_generate_southbound.py Vehicle-VSSv7.0.yaml `
+   python dct_generate_southbound.py Vehicle-VSSv7.0.yaml `
        --nbd-name VSSv7.0 --sbd-name CANv7.0 `
        --can-out Vehicle-CANv7.0.yaml `
        --map-out Map-VSSv7.0-CANv7.0.yaml
@@ -100,9 +100,9 @@ mapping.
 ## Known limitations (inherited from DCT itself)
 
 - Per the DCT README, signals with array datatypes (`string[]`, `uint8[]`,
-  etc.) cannot be processed by DCT's `join` step. They are still included in
+  etc.) cannot be converted by DCT's `join` step. They are still included in
   the generated southbound/mapping files for completeness; DCT will
-  skip/fail just those specific signal pairs during `join`.
-- These scripts use simple line-based parsing (matching how the DCT Go tool
-  itself reads these files), not a full YAML round-trip, so unusual
+  still join them, but can only map them with no conversion of the elements.
+- These scripts use simple line-based parsing, not a full YAML round-trip, so unusual
   formatting outside the standard VSS-tools export style may not be handled.
+  (The DCT itself uses a YAML parser, and accepts any valid YAML.)

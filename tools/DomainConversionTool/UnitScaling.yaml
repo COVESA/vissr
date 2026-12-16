@@ -1,6 +1,6 @@
 # linear conversion unit1 to unit2:  = A * x + B
 - unit1: Celsius
-  unit2: Farenheit
+  unit2: Fahrenheit
   coefficients:
     A: 1.8
     B: 32.0
