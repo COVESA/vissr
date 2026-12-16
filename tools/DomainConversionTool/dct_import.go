@@ -135,6 +135,11 @@ func parseDomainYaml(data []byte, warn interface{ Write([]byte) (int, error) }) 
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return "", nil, nil, fmt.Errorf("invalid YAML: %w", err)
 	}
+	return parseDomainDoc(&doc, warn)
+}
+
+// parseDomainDoc does the work of parseDomainYaml on a document that has been parsed.
+func parseDomainDoc(doc *yaml.Node, warn interface{ Write([]byte) (int, error) }) (string, []DomainData, map[string]int, error) {
 	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
 		return "", nil, nil, errors.New("no signal descriptions found")
 	}

@@ -323,7 +323,7 @@ func (d *DCT) join(mappingFile string, outDir string) (*JoinResult, error) {
 	if _, err = tx.Exec(createConversionPreparationSQL); err != nil {
 		return nil, err
 	}
-	stmt, err := tx.Prepare(`INSERT INTO "ConversionPreparation" (name, type, datatype, mapIndex, conversionIndex, captureMs) VALUES (?, ?, ?, ?, ?, ?)`)
+	stmt, err := tx.Prepare(`INSERT INTO "ConversionPreparation" (name, type, datatype, mapIndex, conversionIndex, captureMs, note) VALUES (?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return nil, err
 	}
@@ -352,6 +352,10 @@ func (d *DCT) join(mappingFile string, outDir string) (*JoinResult, error) {
 		if reason == "" && nData.Datatype != sData.Datatype && !(nData.Datatype == "boolean" || sData.Datatype == "boolean") {
 			fmt.Fprintf(d.out, "Warning: %s - %s: datatypes differ (%s - %s)\n", m.North, m.South, nData.Datatype, sData.Datatype)
 		}
+		note := reason
+		if reason == "" {
+			note = describeConversion(convIdx, scaling.list)
+		}
 		if convIdx == MAXUINT16 {
 			result.Failed = append(result.Failed, fmt.Sprintf("%s - %s: %s", m.North, m.South, reason))
 		}
@@ -375,10 +379,10 @@ func (d *DCT) join(mappingFile string, outDir string) (*JoinResult, error) {
 			result.CaptureWarnings = append(result.CaptureWarnings, fmt.Sprintf("%s: fast capture period %s is longer than the normal period %s",
 				sData.Name, formatCapture(fastMs), formatCapture(normalMs)))
 		}
-		if _, err = stmt.Exec(nData.Name, nData.Type, nData.Datatype, result.Pairs, convIdx, fastMs); err != nil {
+		if _, err = stmt.Exec(nData.Name, nData.Type, nData.Datatype, result.Pairs, convIdx, fastMs, note); err != nil {
 			return nil, err
 		}
-		if _, err = stmt.Exec(sData.Name, sData.Type, sData.Datatype, result.Pairs, convIdx, normalMs); err != nil {
+		if _, err = stmt.Exec(sData.Name, sData.Type, sData.Datatype, result.Pairs, convIdx, normalMs, note); err != nil {
 			return nil, err
 		}
 		northNames = append(northNames, nData.Name)
@@ -424,4 +428,28 @@ func selectNodes(domain []DomainData, sortedNames []string) []DomainData {
 func writeScalingFile(fileName string, entries []string) error {
 	all := append([]string{`{"false":"0", "true":"1"}`}, entries...)
 	return writeFileAtomic(fileName, []byte(marshalJSON(all)+"\n"))
+}
+
+// describeConversion gives a short description of what a conversion index stands for.
+func describeConversion(convIdx int, scalingList []string) string {
+	switch {
+	case convIdx == convNone:
+		return "no conversion"
+	case convIdx == convBoolean:
+		return "boolean, false and true are 0 and 1 in the vehicle domain"
+	case convIdx-convOffset >= len(scalingList):
+		return "unknown"
+	}
+	entry := scalingList[convIdx-convOffset]
+	if strings.HasPrefix(entry, "{") {
+		var m map[string]string
+		if json.Unmarshal([]byte(entry), &m) == nil {
+			return fmt.Sprintf("enum, %d values are paired", len(m))
+		}
+	}
+	var c []float64
+	if json.Unmarshal([]byte(entry), &c) == nil && len(c) == 2 {
+		return fmt.Sprintf("linear, vehicle value = %s * VSS value + %s", formatFloat(c[0]), formatFloat(c[1]))
+	}
+	return "unknown"
 }

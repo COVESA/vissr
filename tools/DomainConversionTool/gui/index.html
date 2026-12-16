@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Domain Conversion Tool</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">DCT</span>
+    <div><h1>Domain Conversion Tool</h1><div class="sub" id="dbline"></div></div>
+  </div>
+  <nav id="stepper" class="stepper" aria-label="Steps"></nav>
+  <div class="topbtns">
+    <button id="helpToggle" class="btn ghost" aria-pressed="true" title="Show or hide the help panel">Help</button>
+    <button id="quitBtn" class="btn ghost" title="Stop the tool">Stop</button>
+  </div>
+</header>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<div class="layout" id="layout">
+  <main id="main" class="main" tabindex="-1"></main>
+  <aside id="help" class="help" aria-label="Documentation">
+    <div class="helphead">
+      <input id="docSearch" type="search" placeholder="Search the documentation" aria-label="Search the documentation">
+      <button id="docToc" class="btn small">Contents</button>
+    </div>
+    <div id="helpBody" class="helpbody"></div>
+  </aside>
+</div>
+<div id="modal" class="modal" hidden></div>
+<script src="/util.js"></script>
+<script src="/help.js"></script>
+<script src="/widgets.js"></script>
+<script src="/steps1.js"></script>
+<script src="/steps2.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

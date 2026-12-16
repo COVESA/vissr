@@ -153,6 +153,30 @@ func (d *DCT) runCreateFiles(outDir string) error {
 	return nil
 }
 
+// createDatamodel writes the VSS-tools YAML file of one imported domain, and returns the name of the file.
+// content is complete (with branches) or leaf.
+func (d *DCT) createDatamodel(domain string, content string, outDir string) (string, error) {
+	names, err := d.getDomainTableNames()
+	if err != nil {
+		return "", err
+	}
+	if !domainTable(names, domain) {
+		return "", fmt.Errorf("%s is not an existing domain. Existing domains: %s", domain, getTableNameList(names))
+	}
+	if content != "complete" && content != "leaf" {
+		return "", fmt.Errorf("invalid content %q, must be complete or leaf", content)
+	}
+	nodes, err := d.readDomain(domain)
+	if err != nil {
+		return "", err
+	}
+	fileName := outPath(outDir, "Datamodel-"+domain+".yaml")
+	if err = writeYamlFile(fileName, nodes, content == "complete"); err != nil {
+		return "", err
+	}
+	return fileName, nil
+}
+
 func (d *DCT) runDatamodel(domain string, content string, outDir string) error {
 	fmt.Fprintf(d.out, "Create a VSS tree file in YAML format.\n")
 	names, err := d.getDomainTableNames()
@@ -172,25 +196,17 @@ func (d *DCT) runDatamodel(domain string, content string, outDir string) error {
 			return err
 		}
 	}
-	if content != "complete" && content != "leaf" {
-		return fmt.Errorf("invalid content %q, must be complete or leaf", content)
-	}
-	nodes, err := d.readDomain(domain)
+	fileName, err := d.createDatamodel(domain, content, outDir)
 	if err != nil {
-		return err
-	}
-	fileName := outPath(outDir, "Datamodel-"+domain+".yaml")
-	if err = writeYamlFile(fileName, nodes, content == "complete"); err != nil {
 		return err
 	}
 	fmt.Fprintf(d.out, "VSS file %s created.\n", fileName)
 	return nil
 }
-
 func run(args []string, stdin io.Reader, stdout io.Writer) error {
 	parser := argparse.NewParser("DomainConversionTool", "Domain Conversion Tool")
-	taskSelector := parser.Selector("t", "taskSelector", []string{"domains", "datamodel", "import", "join", "createfiles"}, &argparse.Options{Required: false,
-		Help: "Tasks to select between are domains, datamodel, import, join, or createfiles", Default: "import"})
+	taskSelector := parser.Selector("t", "taskSelector", []string{"domains", "datamodel", "import", "join", "createfiles", "gui"}, &argparse.Options{Required: false,
+		Help: "Tasks to select between are domains, datamodel, import, join, createfiles, or gui (a graphical user interface in the browser)", Default: "import"})
 	dctDb := parser.String("d", "dbfile", &argparse.Options{Required: false, Help: "DCT database filename", Default: "DCT.db"})
 	file := parser.String("f", "file", &argparse.Options{Required: false,
 		Help: "Input file: domain description file for import, mapping file for join. If not given it is asked for."})
@@ -204,9 +220,17 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 		Help: fmt.Sprintf("join: default fast capture period of vehicle signals that do not define fast-capture, in ms (or with unit ms or s). 0 means no read requests. Built in default is %d ms", defaultFastCaptureMs)})
 	cvtFormat := parser.Int("", "cvtformat", &argparse.Options{Required: false, Default: cvtFormatCurrent,
 		Help: fmt.Sprintf("createfiles: format of the conversion file, %d is the old format without header and capture periods, which is read by the feeders that have not been updated", cvtFormatLegacy)})
+	port := parser.Int("", "port", &argparse.Options{Required: false, Default: 0, Help: "gui: the port of the user interface, a free port is selected by default"})
+	noBrowser := parser.Flag("", "nobrowser", &argparse.Options{Required: false, Help: "gui: do not start the browser, only print the address"})
 	unitFile := parser.String("u", "unitscaling", &argparse.Options{Required: false, Help: "Unit scaling file", Default: "UnitScaling.yaml"})
 	if err := parser.Parse(args); err != nil {
 		return errors.New(parser.Usage(err))
+	}
+	if *taskSelector == "gui" {
+		if *port < 0 || *port > 65535 {
+			return fmt.Errorf("option port: %d is not a port number", *port)
+		}
+		return runGUI(guiOptions{DBFile: *dctDb, OutDir: *outDir, UnitScaling: *unitFile, Port: *port, NoBrowser: *noBrowser}, stdout)
 	}
 	if *outDir != "" {
 		if err := os.MkdirAll(*outDir, 0755); err != nil {
