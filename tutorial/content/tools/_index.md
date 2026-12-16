@@ -22,6 +22,8 @@ go build
 ./DomainConversionTool -t join -f Map-VSSv6.1-CANv6.1.yaml
 ./DomainConversionTool -t createfiles
 ```
+The conversion file contains a capture period per signal (how often the feeder shall read it from the vehicle interface), taken from the properties normal-capture and fast-capture of the vehicle domain signals,
+or from defaults that can be set with the options --normalcapture and --fastcapture. The file has a format version, and the option --cvtformat 1 creates the older format that the current feeders read.
 For more information please see the README in the [DCT](https://github.com/covesa/vissr/tree/master/tools/DomainConversionTool) directory.
 
 

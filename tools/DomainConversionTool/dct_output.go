@@ -10,6 +10,7 @@ package main
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -29,7 +30,31 @@ type FeederConversionData struct {
 	Type         int8
 	Datatype     int8
 	ConvertIndex uint16
+	// CapturePeriod is only written in format 2. The record of a vehicle domain signal has its normal capture period,
+	// and the record of the northbound signal it is paired with has the fast capture period.
+	CapturePeriod uint16
 }
+
+// Versions of the conversion file format.
+//
+// Format 1 has no header, and consists of records
+//
+//	mapIndex uint16, nameLength uint8, name, type uint8, datatype uint8, convertIndex uint16
+//
+// Format 2 starts with a 9 byte header
+//
+//	0xFF 0xFF 0x00  'C' 'V' 'T'  formatVersion uint8  recordCount uint16
+//
+// followed by records that have the format 1 fields, and then capturePeriod uint16. All integers are little endian.
+// The first three bytes of the header cannot start a record, as mapIndex 0xFFFF and an empty name do not occur,
+// which makes the formats possible to tell apart. A reader must reject a version that it does not know.
+const (
+	cvtFormatLegacy  = 1
+	cvtFormatCurrent = 2
+	cvtHeaderSize    = 9
+)
+
+var cvtMagic = []byte{0xFF, 0xFF, 0x00, 'C', 'V', 'T'}
 
 func fileExists(filename string) bool {
 	info, err := os.Stat(filename)
@@ -114,6 +139,13 @@ func getDatatypeIndex(VSSDatatype string) int8 {
 
 // createFeederFile writes the conversion instruction file for the domains of the latest join.
 func (d *DCT) createFeederFile(outDir string) (string, int, []string, error) {
+	format := d.cvtFormat
+	if format == 0 {
+		format = cvtFormatCurrent
+	}
+	if format != cvtFormatLegacy && format != cvtFormatCurrent {
+		return "", 0, nil, fmt.Errorf("unsupported conversion file format %d, supported are %d and %d", format, cvtFormatLegacy, cvtFormatCurrent)
+	}
 	nbd, sbd, err := d.getInternalToolNames()
 	if err != nil {
 		return "", 0, nil, err
@@ -121,7 +153,7 @@ func (d *DCT) createFeederFile(outDir string) (string, int, []string, error) {
 	if nbd == "" || sbd == "" {
 		return "", 0, nil, errors.New("no join has been done, run join before createfiles")
 	}
-	rows, err := d.db.Query(`SELECT name, COALESCE(type,''), COALESCE(datatype,''), conversionIndex, mapIndex FROM "ConversionPreparation" ORDER BY name ASC;`)
+	rows, err := d.db.Query(`SELECT name, COALESCE(type,''), COALESCE(datatype,''), conversionIndex, mapIndex, captureMs FROM "ConversionPreparation" ORDER BY name ASC;`)
 	if err != nil {
 		return "", 0, nil, fmt.Errorf("reading the conversion preparation table: %w", err)
 	}
@@ -131,8 +163,17 @@ func (d *DCT) createFeederFile(outDir string) (string, int, []string, error) {
 	for rows.Next() {
 		var e FeederConversionData
 		var typ, dt string
-		if err = rows.Scan(&e.Name, &typ, &dt, &e.ConvertIndex, &e.MapIndex); err != nil {
+		var captureMs sql.NullInt64
+		if err = rows.Scan(&e.Name, &typ, &dt, &e.ConvertIndex, &e.MapIndex, &captureMs); err != nil {
 			return "", 0, nil, err
+		}
+		if format >= cvtFormatCurrent {
+			if !captureMs.Valid {
+				return "", 0, nil, errors.New("the latest join was made by an earlier version of the tool and has no capture periods, run join again")
+			}
+			if e.CapturePeriod, err = encodeCapturePeriod(int(captureMs.Int64)); err != nil {
+				return "", 0, nil, fmt.Errorf("%s: %w", e.Name, err)
+			}
 		}
 		e.Type = getTypeIndex(typ)
 		e.Datatype = getDatatypeIndex(dt)
@@ -163,7 +204,7 @@ func (d *DCT) createFeederFile(outDir string) (string, int, []string, error) {
 		return "", 0, nil, err
 	}
 	fileName := outPath(outDir, nbd+"-"+sbd+".cvt")
-	if err = writeFileAtomic(fileName, encodeFeederMap(feederMap)); err != nil {
+	if err = writeFileAtomic(fileName, encodeFeederMap(feederMap, format)); err != nil {
 		return "", 0, nil, err
 	}
 	return fileName, len(feederMap), warnings, nil
@@ -194,8 +235,13 @@ func reorderMapIndex(feederMap []FeederConversionData) error {
 }
 
 // encodeFeederMap serializes the records. The order of the fields must be aligned with the reading order in the feeder.
-func encodeFeederMap(feederMap []FeederConversionData) []byte {
+func encodeFeederMap(feederMap []FeederConversionData, format int) []byte {
 	var buf bytes.Buffer
+	if format >= cvtFormatCurrent {
+		buf.Write(cvtMagic)
+		buf.WriteByte(uint8(format))
+		binary.Write(&buf, binary.LittleEndian, uint16(len(feederMap)))
+	}
 	for _, e := range feederMap {
 		binary.Write(&buf, binary.LittleEndian, e.MapIndex)
 		buf.WriteByte(uint8(len(e.Name)))
@@ -203,6 +249,9 @@ func encodeFeederMap(feederMap []FeederConversionData) []byte {
 		buf.WriteByte(uint8(e.Type))
 		buf.WriteByte(uint8(e.Datatype))
 		binary.Write(&buf, binary.LittleEndian, e.ConvertIndex)
+		if format >= cvtFormatCurrent {
+			binary.Write(&buf, binary.LittleEndian, e.CapturePeriod)
+		}
 	}
 	return buf.Bytes()
 }

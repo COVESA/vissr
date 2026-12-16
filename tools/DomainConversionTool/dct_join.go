@@ -37,6 +37,9 @@ type ToolConversionData struct {
 	Datatype   string
 	Unit       string
 	EnumValues string
+	// Capture periods in milliseconds as defined in the domain, nil if not defined.
+	NormalCapture *int
+	FastCapture   *int
 }
 
 type UnitScaleElem struct {
@@ -60,6 +63,11 @@ type JoinResult struct {
 	Skipped       []string // description of mapping entries that could not be joined at all
 	ScalingFile   string
 	DatamodelFile string
+	// Capture periods
+	NormalDefaulted int      // pairs where the vehicle signal did not define normal-capture
+	FastDefaulted   int      // pairs where the vehicle signal did not define fast-capture
+	NorthCapture    int      // northbound signals that define capture periods, which are ignored
+	CaptureWarnings []string // suspicious capture periods
 }
 
 // loadUnitScaling reads the linear unit scaling definitions. Coefficients are: unit2 = A * unit1 + B.
@@ -266,11 +274,13 @@ func (s *scalingTable) conversionIndex(unitScales []UnitScaleElem, nbd ToolConve
 
 func (d *DCT) getToolData(tx *sql.Tx, tbl string, signalName string) (ToolConversionData, bool, error) {
 	var data ToolConversionData
-	err := tx.QueryRow(`SELECT "name", COALESCE("type",''), COALESCE("datatype",''), COALESCE("unit",''), COALESCE("enumValues",'') FROM `+
-		quoteIdent(tbl)+` WHERE "name"=?`, signalName).Scan(&data.Name, &data.Type, &data.Datatype, &data.Unit, &data.EnumValues)
+	var normal, fast sql.NullInt64
+	err := tx.QueryRow(`SELECT "name", COALESCE("type",''), COALESCE("datatype",''), COALESCE("unit",''), COALESCE("enumValues",''), "normalCapture", "fastCapture" FROM `+
+		quoteIdent(tbl)+` WHERE "name"=?`, signalName).Scan(&data.Name, &data.Type, &data.Datatype, &data.Unit, &data.EnumValues, &normal, &fast)
 	if errors.Is(err, sql.ErrNoRows) {
 		return data, false, nil
 	}
+	data.NormalCapture, data.FastCapture = nullToPtr(normal), nullToPtr(fast)
 	return data, err == nil, err
 }
 
@@ -299,6 +309,7 @@ func (d *DCT) join(mappingFile string, outDir string) (*JoinResult, error) {
 		return nil, fmt.Errorf("too many mapping entries (%d), max is %d", len(mapping), MAXUINT16/2-1)
 	}
 
+	capture := d.captureDefaults()
 	result := &JoinResult{NorthDomain: nbd, SouthDomain: sbd}
 	var scaling scalingTable
 	tx, err := d.db.Begin()
@@ -312,7 +323,7 @@ func (d *DCT) join(mappingFile string, outDir string) (*JoinResult, error) {
 	if _, err = tx.Exec(createConversionPreparationSQL); err != nil {
 		return nil, err
 	}
-	stmt, err := tx.Prepare(`INSERT INTO "ConversionPreparation" (name, type, datatype, mapIndex, conversionIndex) VALUES (?, ?, ?, ?, ?)`)
+	stmt, err := tx.Prepare(`INSERT INTO "ConversionPreparation" (name, type, datatype, mapIndex, conversionIndex, captureMs) VALUES (?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return nil, err
 	}
@@ -344,10 +355,31 @@ func (d *DCT) join(mappingFile string, outDir string) (*JoinResult, error) {
 		if convIdx == MAXUINT16 {
 			result.Failed = append(result.Failed, fmt.Sprintf("%s - %s: %s", m.North, m.South, reason))
 		}
-		for _, sig := range []ToolConversionData{nData, sData} {
-			if _, err = stmt.Exec(sig.Name, sig.Type, sig.Datatype, result.Pairs, convIdx); err != nil {
-				return nil, err
-			}
+		// The capture periods are properties of the vehicle signal. Its own record gets the normal period,
+		// and the record of the northbound signal gets the fast period.
+		normalMs, fastMs := capture.NormalMs, capture.FastMs
+		if sData.NormalCapture != nil {
+			normalMs = *sData.NormalCapture
+		} else {
+			result.NormalDefaulted++
+		}
+		if sData.FastCapture != nil {
+			fastMs = *sData.FastCapture
+		} else {
+			result.FastDefaulted++
+		}
+		if nData.NormalCapture != nil || nData.FastCapture != nil {
+			result.NorthCapture++
+		}
+		if normalMs != 0 && fastMs > normalMs {
+			result.CaptureWarnings = append(result.CaptureWarnings, fmt.Sprintf("%s: fast capture period %s is longer than the normal period %s",
+				sData.Name, formatCapture(fastMs), formatCapture(normalMs)))
+		}
+		if _, err = stmt.Exec(nData.Name, nData.Type, nData.Datatype, result.Pairs, convIdx, fastMs); err != nil {
+			return nil, err
+		}
+		if _, err = stmt.Exec(sData.Name, sData.Type, sData.Datatype, result.Pairs, convIdx, normalMs); err != nil {
+			return nil, err
 		}
 		northNames = append(northNames, nData.Name)
 		result.Pairs++

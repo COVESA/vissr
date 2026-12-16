@@ -86,13 +86,26 @@ type cvtRecord struct {
 	Type     uint8
 	Datatype uint8
 	Convert  uint16
+	Capture  uint16 // only in format 2
 }
 
-// parseCvt reads the file the same way as the feeder does (little endian, see feeder readElement).
-func parseCvt(t *testing.T, b []byte) []cvtRecord {
+// parseCvtFormat is a reference reader written independently of the encoder, in the way a feeder would read the file
+// (little endian, see feeder readElement). It returns the format version and the records.
+func parseCvtFormat(t *testing.T, b []byte) (int, []cvtRecord) {
 	t.Helper()
+	format := 1
+	count := -1
+	p := 0
+	if len(b) >= 3 && b[0] == 0xFF && b[1] == 0xFF && b[2] == 0x00 {
+		if len(b) < cvtHeaderSize || string(b[3:6]) != "CVT" {
+			t.Fatalf("bad header %v", b[:min(len(b), cvtHeaderSize)])
+		}
+		format = int(b[6])
+		count = int(binary.LittleEndian.Uint16(b[7:]))
+		p = cvtHeaderSize
+	}
 	var recs []cvtRecord
-	for p := 0; p < len(b); {
+	for p < len(b) {
 		if p+3 > len(b) {
 			t.Fatalf("truncated record at %d", p)
 		}
@@ -100,16 +113,32 @@ func parseCvt(t *testing.T, b []byte) []cvtRecord {
 		r.MapIndex = binary.LittleEndian.Uint16(b[p:])
 		n := int(b[p+2])
 		p += 3
-		if p+n+4 > len(b) {
+		fixed := 4
+		if format >= 2 {
+			fixed = 6
+		}
+		if p+n+fixed > len(b) {
 			t.Fatalf("truncated record at %d", p)
 		}
 		r.Name = string(b[p : p+n])
 		p += n
 		r.Type, r.Datatype = b[p], b[p+1]
 		r.Convert = binary.LittleEndian.Uint16(b[p+2:])
-		p += 4
+		if format >= 2 {
+			r.Capture = binary.LittleEndian.Uint16(b[p+4:])
+		}
+		p += fixed
 		recs = append(recs, r)
 	}
+	if count >= 0 && count != len(recs) {
+		t.Fatalf("header says %d records, file has %d", count, len(recs))
+	}
+	return format, recs
+}
+
+func parseCvt(t *testing.T, b []byte) []cvtRecord {
+	t.Helper()
+	_, recs := parseCvtFormat(t, b)
 	return recs
 }
 
@@ -249,13 +278,16 @@ func TestExtractJsonData(t *testing.T) {
 }
 
 func TestEncodeFeederMapLayout(t *testing.T) {
-	b := encodeFeederMap([]FeederConversionData{{MapIndex: 0x0102, Name: "ab", Type: 1, Datatype: 10, ConvertIndex: 0x0304}})
-	want := []byte{0x02, 0x01, 2, 'a', 'b', 1, 10, 0x04, 0x03}
-	if !bytes.Equal(b, want) {
-		t.Errorf("got %v, want %v", b, want)
+	rec := []FeederConversionData{{MapIndex: 0x0102, Name: "ab", Type: 1, Datatype: 10, ConvertIndex: 0x0304, CapturePeriod: 0x0506}}
+	want1 := []byte{0x02, 0x01, 2, 'a', 'b', 1, 10, 0x04, 0x03}
+	if b := encodeFeederMap(rec, cvtFormatLegacy); !bytes.Equal(b, want1) {
+		t.Errorf("format 1: got %v, want %v", b, want1)
+	}
+	want2 := append([]byte{0xFF, 0xFF, 0x00, 'C', 'V', 'T', 2, 1, 0}, 0x02, 0x01, 2, 'a', 'b', 1, 10, 0x04, 0x03, 0x06, 0x05)
+	if b := encodeFeederMap(rec, cvtFormatCurrent); !bytes.Equal(b, want2) {
+		t.Errorf("format 2: got %v, want %v", b, want2)
 	}
 }
-
 func TestReorderMapIndex(t *testing.T) {
 	fm := []FeederConversionData{{MapIndex: 1, Name: "a"}, {MapIndex: 0, Name: "b"}, {MapIndex: 0, Name: "c"}, {MapIndex: 1, Name: "d"}}
 	if err := reorderMapIndex(fm); err != nil {

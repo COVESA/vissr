@@ -26,6 +26,24 @@ type DCT struct {
 	out        io.Writer     // messages to the user
 	in         *bufio.Reader // answers to prompts, when the corresponding flag is not given
 	unitScales []UnitScaleElem
+	capture    *CaptureDefaults // capture periods for signals that do not define them, nil means the built in defaults
+	cvtFormat  int              // format of the conversion file, 0 means the current format
+}
+
+// cvtFormatOrCurrent returns the selected conversion file format.
+func (d *DCT) cvtFormatOrCurrent() int {
+	if d.cvtFormat == 0 {
+		return cvtFormatCurrent
+	}
+	return d.cvtFormat
+}
+
+// captureDefaults returns the capture periods to use for signals that do not define their own.
+func (d *DCT) captureDefaults() CaptureDefaults {
+	if d.capture == nil {
+		return builtInCaptureDefaults
+	}
+	return *d.capture
 }
 
 // prompt asks the user for one line of input. Spaces in the answer are preserved.
@@ -95,6 +113,22 @@ func (d *DCT) runJoin(file string, outDir string) error {
 	for _, f := range res.Failed {
 		fmt.Fprintf(d.out, "Conversion failed (conversionIndex=65535), %s\n", f)
 	}
+	def := d.captureDefaults()
+	if res.NormalDefaulted > 0 || res.FastDefaulted > 0 {
+		fmt.Fprintf(d.out, "Capture periods: the default normal period %s was used for %d and the default fast period %s for %d of the %d vehicle signals.\n",
+			formatCapture(def.NormalMs), res.NormalDefaulted, formatCapture(def.FastMs), res.FastDefaulted, res.Pairs)
+	}
+	if res.NorthCapture > 0 {
+		fmt.Fprintf(d.out, "Warning: %d northbound signals define normal-capture or fast-capture, which are only used in the vehicle domain and are ignored.\n", res.NorthCapture)
+	}
+	const maxCaptureWarnings = 10
+	for i, w := range res.CaptureWarnings {
+		if i == maxCaptureWarnings {
+			fmt.Fprintf(d.out, "Warning: and %d more signals with a fast capture period that is longer than the normal period\n", len(res.CaptureWarnings)-maxCaptureWarnings)
+			break
+		}
+		fmt.Fprintf(d.out, "Warning: %s\n", w)
+	}
 	fmt.Fprintf(d.out, "Scaling data list file %s created.\n", res.ScalingFile)
 	fmt.Fprintf(d.out, "VSS file %s created.\n", res.DatamodelFile)
 	if len(res.Failed) > 0 || len(res.Skipped) > 0 {
@@ -112,7 +146,7 @@ func (d *DCT) runCreateFiles(outDir string) error {
 	for _, w := range warnings {
 		fmt.Fprintf(d.out, "Warning: %s\n", w)
 	}
-	fmt.Fprintf(d.out, "Conversion data file=%s (%d records)\n", fileName, count)
+	fmt.Fprintf(d.out, "Conversion data file=%s (%d records, format %d)\n", fileName, count, d.cvtFormatOrCurrent())
 	if len(warnings) > 0 {
 		return fmt.Errorf("the file was created, but %d warnings were found", len(warnings))
 	}
@@ -164,6 +198,12 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 		Help: "import: domain name overriding the Domain header of the file. datamodel: the domain to create the file for."})
 	content := parser.String("c", "content", &argparse.Options{Required: false, Help: "datamodel: complete (with branches) or leaf"})
 	outDir := parser.String("o", "outdir", &argparse.Options{Required: false, Help: "Directory for generated files, default is the current directory"})
+	normalCapture := parser.String("", "normalcapture", &argparse.Options{Required: false,
+		Help: fmt.Sprintf("join: default normal capture period of vehicle signals that do not define normal-capture, in ms (or with unit ms or s). 0 means no read requests. Built in default is %d ms", defaultNormalCaptureMs)})
+	fastCapture := parser.String("", "fastcapture", &argparse.Options{Required: false,
+		Help: fmt.Sprintf("join: default fast capture period of vehicle signals that do not define fast-capture, in ms (or with unit ms or s). 0 means no read requests. Built in default is %d ms", defaultFastCaptureMs)})
+	cvtFormat := parser.Int("", "cvtformat", &argparse.Options{Required: false, Default: cvtFormatCurrent,
+		Help: fmt.Sprintf("createfiles: format of the conversion file, %d is the old format without header and capture periods, which is read by the feeders that have not been updated", cvtFormatLegacy)})
 	unitFile := parser.String("u", "unitscaling", &argparse.Options{Required: false, Help: "Unit scaling file", Default: "UnitScaling.yaml"})
 	if err := parser.Parse(args); err != nil {
 		return errors.New(parser.Usage(err))
@@ -173,7 +213,14 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 			return err
 		}
 	}
-	d := &DCT{out: stdout, in: bufio.NewReader(stdin)}
+	captureDef, err := captureDefaultsFromOptions(*normalCapture, *fastCapture)
+	if err != nil {
+		return err
+	}
+	if *cvtFormat != cvtFormatLegacy && *cvtFormat != cvtFormatCurrent {
+		return fmt.Errorf("option cvtformat: unsupported format %d, supported are %d and %d", *cvtFormat, cvtFormatLegacy, cvtFormatCurrent)
+	}
+	d := &DCT{out: stdout, in: bufio.NewReader(stdin), capture: &captureDef, cvtFormat: *cvtFormat}
 	if *taskSelector == "join" {
 		scales, err := loadUnitScaling(*unitFile)
 		if err != nil {

@@ -57,6 +57,11 @@ Further options:
 | `-c`, `--content` | `datamodel`: `complete` (with branches) or `leaf`. |
 | `-o`, `--outdir` | The directory for generated files, default is the current directory. It is created if needed. |
 | `-u`, `--unitscaling` | The unit scaling file used by `join`, default `UnitScaling.yaml`. |
+| `--normalcapture` | `join`: the normal capture period for vehicle signals that do not define `normal-capture`, default 50 ms. |
+| `--fastcapture` | `join`: the fast capture period for vehicle signals that do not define `fast-capture`, default 10 ms. |
+| `--cvtformat` | `createfiles`: the version of the conversion file format, 1 or 2. Default is 2. See [Conversion file format](#conversion-file-format). |
+
+The capture periods are given as a number of milliseconds, optionally followed by the unit `ms` or `s`, e.g. `100`, `100ms` or `2s`. The value 0 means that the feeder shall not issue read requests.
 
 If an input that has an option is not given, the tool asks for it, so that it can still be used interactively. Answers are read as complete lines, so file names can contain spaces.
 When all inputs are given as options the tool does not read any input, and can be used from scripts or from other programs.
@@ -94,9 +99,12 @@ It is given the name "Datamodel-nbd-sbd.yaml", where nbd and sbd are the northbo
 
 For more information about the content of these files, see the feeder README<br>
 
+Step 5. also assigns the capture periods, see [Capture periods](#capture-periods). They are stored in the conversion preparation table in the column "captureMs", and are written to the conversion file by step 6.
+
 Step 6. could have been merged with step 5., but as mentioned the tool may fail in some cases,
 and then this separation makes it possible to inspect the "conversionIndex" column of the Conversion preparation table before eventually creating the main
 conversion instruction file. When created, the file is given the name "nbd-sbd.cvt", where nbd and sbd are the names of the northbound and southbound domains, respectively.
+The format of the file is selected by `--cvtformat`, see [Conversion file format](#conversion-file-format).
 It is created for the domains of the most recent join, and it is an error to run `createfiles` before any join. The tool warns about signals having an unsupported type or datatype, or a failed conversion,
 and refuses to create the file if a signal name is too long for the file format (max 255 bytes).
 
@@ -115,10 +123,87 @@ For more information about the files, see the README in the [feeder-template](ht
 
 ## Input format
 The input files are read with a YAML parser, so any valid YAML is accepted, including comments, quoted values, multi-line values and arrays written as `[elem1, .., elemN]`.
-The properties that are stored by DCT are `type`, `datatype`, `unit`, `min`, `max`, `default`, `allowed`, `uuid`, `description` and `comment`.
+The properties that are stored by DCT are `type`, `datatype`, `unit`, `min`, `max`, `default`, `allowed`, `uuid`, `description` and `comment`, and for vehicle domain signals `normal-capture` and `fast-capture`.
 Other properties, e.g. `deprecation` and `enum`, are not stored and are listed in a message after the import.
 Signals of type `branch` are ignored. `type` is `sensor`, `actuator` or `attribute`, or the HIM Data profile types `ro` and `rw`.
 
+## Capture periods
+The conversion file tells the feeder how often it shall read each signal from the vehicle interface, the capture period.
+Two periods are defined, a *normal* period and a *fast* period, e.g. for use when a signal is subscribed to, or at vehicle startup. The properties are given
+for the signals of the **vehicle domain** (southbound) file, in the node data of the signal:
+```
+ADAS_ABS_IsEnabled:
+  datatype: boolean
+  type: actuator
+  normal-capture: 100     # milliseconds
+  fast-capture: 20ms
+Speed:
+  datatype: float
+  type: sensor
+  normal-capture: 2s      # seconds
+  fast-capture: 0         # 0 means that the feeder shall not issue read requests
+```
+* A value is a whole number of milliseconds, optionally followed by `ms` or `s`. The value 0 means that no read requests shall be issued by the feeder.
+Values of 15 s or more must be a whole number of seconds, and the longest period is 50535 s. An invalid value is an error at import, it is never replaced by a default.
+* If a vehicle signal does not define one or both properties, the tool assigns a default. The built in defaults are **50 ms** for normal and **10 ms** for fast capture,
+and they can be changed for a run of `join` with `--normalcapture` and `--fastcapture`. A value given in the file always takes precedence over the defaults.
+* The properties are stored by `import` in the domain table. When an already imported file is imported again, the capture periods in it update the stored values, which
+makes it possible to add them later. No other property of an already imported signal is changed by that.
+* The properties are ignored in the northbound domain file (with a message at `join`), and are not written to the datamodel file.
+* `join` warns if the fast period of a signal is longer than its normal period (unless the normal period is 0).
+
+The field of the conversion file is a uint16 named `capturePeriod`, with this interpretation:
+
+| Value | Meaning |
+|---|---|
+| 0 | The feeder shall not issue read requests on the signal |
+| 1 - 14999 | The period in milliseconds |
+| 15000 | Reserved, never written by DCT, a reader shall treat it as invalid |
+| 15001 - 65535 | The period in seconds after subtracting 15000, i.e. 1 - 50535 s |
+
+DCT writes periods of 15 s and above in seconds, and shorter periods in milliseconds.
+The field is present for every record, but it is only relevant for the vehicle signals. The record of a vehicle signal holds its **normal** period.
+The record of the northbound signal that it is paired with holds the **fast** period of the vehicle signal. A feeder finds both through `mapIndex`.
+
+## Conversion file format
+The format of the conversion file (`.cvt`) is versioned. DCT writes the newest version by default, and `--cvtformat` selects the version to write.
+
+| Version | Description |
+|---|---|
+| 1 | The original format. It has no header and no capture period. |
+| 2 | Version 1 with a header, and the field `capturePeriod` added to every record. |
+
+All integers are little endian. A record in version 1 is
+```
+mapIndex uint16 | nameLength uint8 | name (nameLength bytes) | type uint8 | datatype uint8 | convertIndex uint16
+```
+Version 2 starts with a 9 byte header, followed by the records, in which `capturePeriod uint16` is added at the end:
+```
+0xFF 0xFF 0x00 | 'C' 'V' 'T' | formatVersion uint8 | recordCount uint16
+```
+and then `recordCount` records:
+```
+mapIndex uint16 | nameLength uint8 | name | type uint8 | datatype uint8 | convertIndex uint16 | capturePeriod uint16
+```
+The records are sorted by name. `mapIndex` is the index in the file of the other signal of the pair. `type` is 0 for sensor, 1 for actuator and 2 for attribute.
+`datatype` is the index of the datatype, see `datatypeIndex` in dct_output.go.
+
+A reader tells the versions apart by the first three bytes. A version 1 file starts with a record, and DCT never writes a record with `mapIndex` 65535 and an empty name,
+so the bytes `FF FF 00` can only be the header of a later version. A reader must reject a version that it does not know. A new version adds fields at the end of the header or the records,
+and gets a new version number. The version byte is the only thing that decides the layout.
+
+### Compatibility with the feeders
+The feeder that the capture period is designed for is feederv4, which has not been updated yet. The feeders that exist today (feederv2, feederv3, feederv4 and feeder-evic)
+all read version 1 only, and none of them reads or acts on the capture period. They have not been tested with every file DCT can write, only with the shipped VSS 6.1 data. Known gaps:
+* A version 2 file is read as an empty list of signals, as the header looks like a record with an empty name, which ends the reading. Wrong data is never read.
+  feederv2, feederv3 and feeder-evic then stop at startup with an error. feederv4 starts, but does no mapping or conversion of the data it handles.
+* No feeder issues read requests based on the capture period, and none of them has a field for it in its in-memory list.
+* The version of the file is not checked by any feeder, which is why a later version is detected by the empty list only.
+
+**Use `--cvtformat 1` to create files for the feeders that have not been updated.** The files that already exist (for example the `VssVehicle.cvt` of the feeder templates) are version 1 and stay valid.
+
+A feeder that supports version 2 can read both versions, by checking the first three bytes of the file as described above, and then reading the records with or without the `capturePeriod` field.
+In a version 1 file the capture period is not defined, and the feeder shall then use its own default behavior.
 ## Conversion
 The conversion of a pair of signals is selected in the following order:
 1. If the northbound datatype is `boolean` and the southbound signal has no allowed values, the boolean conversion is used. The southbound side is then the strings "0" and "1" for false and true.
@@ -136,4 +221,6 @@ This version of the DCT has some known limitations that are expected to be mitig
  * The unit scaling is limited to the definitions in the UnitScaling.yaml file.
  * It is not possible to delete either single data point entries in a domain, nor entire domains. This can of course be done by using some other SQLite tool capable of it.
  * Signals having array datatypes can be written to the conversion file, but there is no conversion of the elements. Arrays can only be mapped with no conversion.
+ * The capture periods only control what is written to the conversion file. What the feeder does with them is up to the feeder.
+ * A database created by an earlier version of DCT is upgraded when it is opened, and the data in it is kept. The join must however be done again before creating a version 2 file.
  * Only one join at a time is kept in the database; `createfiles` creates the file for the latest join.
