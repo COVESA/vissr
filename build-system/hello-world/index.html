@@ -12,22 +12,22 @@
     <title>VISSR Hello World example :: COVESA VISSv2 Reference Implementation (vissr)</title>
 
     
-    <link href="/vissr/css/nucleus.css?1797332892" rel="stylesheet">
-    <link href="/vissr/css/fontawesome-all.min.css?1797332892" rel="stylesheet">
-    <link href="/vissr/css/hybrid.css?1797332892" rel="stylesheet">
-    <link href="/vissr/css/featherlight.min.css?1797332892" rel="stylesheet">
-    <link href="/vissr/css/perfect-scrollbar.min.css?1797332892" rel="stylesheet">
-    <link href="/vissr/css/auto-complete.css?1797332892" rel="stylesheet">
-    <link href="/vissr/css/atom-one-dark-reasonable.css?1797332892" rel="stylesheet">
-    <link href="/vissr/css/theme.css?1797332892" rel="stylesheet">
-    <link href="/vissr/css/tabs.css?1797332892" rel="stylesheet">
-    <link href="/vissr/css/hugo-theme.css?1797332892" rel="stylesheet">
+    <link href="/vissr/css/nucleus.css?1797419174" rel="stylesheet">
+    <link href="/vissr/css/fontawesome-all.min.css?1797419174" rel="stylesheet">
+    <link href="/vissr/css/hybrid.css?1797419174" rel="stylesheet">
+    <link href="/vissr/css/featherlight.min.css?1797419174" rel="stylesheet">
+    <link href="/vissr/css/perfect-scrollbar.min.css?1797419174" rel="stylesheet">
+    <link href="/vissr/css/auto-complete.css?1797419174" rel="stylesheet">
+    <link href="/vissr/css/atom-one-dark-reasonable.css?1797419174" rel="stylesheet">
+    <link href="/vissr/css/theme.css?1797419174" rel="stylesheet">
+    <link href="/vissr/css/tabs.css?1797419174" rel="stylesheet">
+    <link href="/vissr/css/hugo-theme.css?1797419174" rel="stylesheet">
     
-    <link href="/vissr/css/theme-blue.css?1797332892" rel="stylesheet">
+    <link href="/vissr/css/theme-blue.css?1797419174" rel="stylesheet">
     
     
 
-    <script src="/vissr/js/jquery-3.3.1.min.js?1797332892"></script>
+    <script src="/vissr/js/jquery-3.3.1.min.js?1797419174"></script>
 
     <style>
       :root #header + #content > #left > #rlblock_left{
@@ -60,14 +60,14 @@
     <span data-search-clear=""><i class="fas fa-times"></i></span>
 </div>
 
-<script type="text/javascript" src="/vissr/js/lunr.min.js?1797332892"></script>
-<script type="text/javascript" src="/vissr/js/auto-complete.js?1797332892"></script>
+<script type="text/javascript" src="/vissr/js/lunr.min.js?1797419174"></script>
+<script type="text/javascript" src="/vissr/js/auto-complete.js?1797419174"></script>
 <script type="text/javascript">
     
         var baseurl = "https:\/\/covesa.github.io\/vissr\/";
     
 </script>
-<script type="text/javascript" src="/vissr/js/search.js?1797332892"></script>
+<script type="text/javascript" src="/vissr/js/search.js?1797419174"></script>
 
     
   </div>
@@ -964,7 +964,8 @@ Try with the command</p>
 At startup the feederv3 reads the file VssVehicle.cvt which has been created by the <a href="/vissr/tools/">Domain Conversion Tool</a>.
 This file contains the instructions for how signals are mapped and scaled when they traverse between the &lsquo;vehicle domain&rsquo; and the &lsquo;VSS domain&rsquo;,
 but the feederv3 also uses this information to select which signals to create simulated values for.
-The cvt-file that comes with the repo only contains the five signals that can be read in the tools/DomainConversionTool/Map-VSSv0.1-CANv0.1.yaml file.
+The cvt-file that comes with the repo only contains the five signals Vehicle.LowVoltageSystemState, Vehicle.CurrentLocation.GNSSReceiver.FixType, Vehicle.CurrentLocation.Longitude, Vehicle.TripMeterReading and Vehicle.Speed
+(and their Vehicle domain counterparts). The Domain Conversion Tool directory, tools/DomainConversionTool, contains example files for creating a cvt-file with all signals of VSS 6.1.
 So if we want to get a response with a simulated value a client request to any of these signals must be issued, e. g. like below.
 An alternative would be to create a new cvt-file with more signals first.</p>
 <pre tabindex="0"><code>{&#34;action&#34;:&#34;get&#34;,&#34;path&#34;:&#34;Vehicle.Speed&#34;,&#34;requestId&#34;:&#34;232&#34;}
@@ -1474,19 +1475,19 @@ describes a basic hello-world style sanity test for running VISSR in a Docker en
     <div style="left: -1000px; overflow: scroll; position: absolute; top: -1000px; border: none; box-sizing: content-box; height: 200px; margin: 0px; padding: 0px; width: 200px;">
       <div style="border: none; box-sizing: content-box; height: 200px; margin: 0px; padding: 0px; width: 200px;"></div>
     </div>
-    <script src="/vissr/js/clipboard.min.js?1797332892"></script>
-    <script src="/vissr/js/perfect-scrollbar.min.js?1797332892"></script>
-    <script src="/vissr/js/perfect-scrollbar.jquery.min.js?1797332892"></script>
-    <script src="/vissr/js/jquery.sticky.js?1797332892"></script>
-    <script src="/vissr/js/featherlight.min.js?1797332892"></script>
-    <script src="/vissr/js/highlight.pack.js?1797332892"></script>
+    <script src="/vissr/js/clipboard.min.js?1797419174"></script>
+    <script src="/vissr/js/perfect-scrollbar.min.js?1797419174"></script>
+    <script src="/vissr/js/perfect-scrollbar.jquery.min.js?1797419174"></script>
+    <script src="/vissr/js/jquery.sticky.js?1797419174"></script>
+    <script src="/vissr/js/featherlight.min.js?1797419174"></script>
+    <script src="/vissr/js/highlight.pack.js?1797419174"></script>
     <script>hljs.initHighlightingOnLoad();</script>
-    <script src="/vissr/js/modernizr.custom-3.6.0.js?1797332892"></script>
-    <script src="/vissr/js/learn.js?1797332892"></script>
-    <script src="/vissr/js/hugo-learn.js?1797332892"></script>
+    <script src="/vissr/js/modernizr.custom-3.6.0.js?1797419174"></script>
+    <script src="/vissr/js/learn.js?1797419174"></script>
+    <script src="/vissr/js/hugo-learn.js?1797419174"></script>
     
         
-            <script src="/vissr/mermaid/mermaid.js?1797332892"></script>
+            <script src="/vissr/mermaid/mermaid.js?1797419174"></script>
         
         <script>
             mermaid.initialize({ startOnLoad: true });

@@ -12,22 +12,22 @@
     <title>VISSR Tools :: COVESA VISSv2 Reference Implementation (vissr)</title>
 
     
-    <link href="/vissr/css/nucleus.css?1797332892" rel="stylesheet">
-    <link href="/vissr/css/fontawesome-all.min.css?1797332892" rel="stylesheet">
-    <link href="/vissr/css/hybrid.css?1797332892" rel="stylesheet">
-    <link href="/vissr/css/featherlight.min.css?1797332892" rel="stylesheet">
-    <link href="/vissr/css/perfect-scrollbar.min.css?1797332892" rel="stylesheet">
-    <link href="/vissr/css/auto-complete.css?1797332892" rel="stylesheet">
-    <link href="/vissr/css/atom-one-dark-reasonable.css?1797332892" rel="stylesheet">
-    <link href="/vissr/css/theme.css?1797332892" rel="stylesheet">
-    <link href="/vissr/css/tabs.css?1797332892" rel="stylesheet">
-    <link href="/vissr/css/hugo-theme.css?1797332892" rel="stylesheet">
+    <link href="/vissr/css/nucleus.css?1797419174" rel="stylesheet">
+    <link href="/vissr/css/fontawesome-all.min.css?1797419174" rel="stylesheet">
+    <link href="/vissr/css/hybrid.css?1797419174" rel="stylesheet">
+    <link href="/vissr/css/featherlight.min.css?1797419174" rel="stylesheet">
+    <link href="/vissr/css/perfect-scrollbar.min.css?1797419174" rel="stylesheet">
+    <link href="/vissr/css/auto-complete.css?1797419174" rel="stylesheet">
+    <link href="/vissr/css/atom-one-dark-reasonable.css?1797419174" rel="stylesheet">
+    <link href="/vissr/css/theme.css?1797419174" rel="stylesheet">
+    <link href="/vissr/css/tabs.css?1797419174" rel="stylesheet">
+    <link href="/vissr/css/hugo-theme.css?1797419174" rel="stylesheet">
     
-    <link href="/vissr/css/theme-blue.css?1797332892" rel="stylesheet">
+    <link href="/vissr/css/theme-blue.css?1797419174" rel="stylesheet">
     
     
 
-    <script src="/vissr/js/jquery-3.3.1.min.js?1797332892"></script>
+    <script src="/vissr/js/jquery-3.3.1.min.js?1797419174"></script>
 
     <style>
       :root #header + #content > #left > #rlblock_left{
@@ -60,14 +60,14 @@
     <span data-search-clear=""><i class="fas fa-times"></i></span>
 </div>
 
-<script type="text/javascript" src="/vissr/js/lunr.min.js?1797332892"></script>
-<script type="text/javascript" src="/vissr/js/auto-complete.js?1797332892"></script>
+<script type="text/javascript" src="/vissr/js/lunr.min.js?1797419174"></script>
+<script type="text/javascript" src="/vissr/js/auto-complete.js?1797419174"></script>
 <script type="text/javascript">
     
         var baseurl = "https:\/\/covesa.github.io\/vissr\/";
     
 </script>
-<script type="text/javascript" src="/vissr/js/search.js?1797332892"></script>
+<script type="text/javascript" src="/vissr/js/search.js?1797419174"></script>
 
     
   </div>
@@ -917,13 +917,20 @@
 <p>The DCT creates the following:</p>
 <ul>
 <li>Two files used by a feeder for instructions on how to convert signals between the northbound domain and a southbound domain.</li>
-<li>A file containing a YAML representation of the northbound domain, to be usd as input to the VSS-Tools binary exporter.
+<li>A file containing a YAML representation of the northbound domain, to be used as input to the VSS-Tools binary exporter.
 The input to the DCT are three files:</li>
 <li>A YAML representation of signals of a northbound domain.</li>
 <li>A YAML representation of signals of a southbound domain.</li>
-<li>A YAML representation of pairs of signals from respective domain that the feeder should convert between.
-For more information plese see the README in the <a href="https://github.com/covesa/vissr/tree/master/tools/DomainConversionTool">DCT</a> directory.</li>
+<li>A YAML representation of pairs of signals from respective domain that the feeder should convert between.</li>
 </ul>
+<p>The DCT directory contains a complete set of example files for VSS 6.1: Vehicle-VSSv6.1.yaml, Vehicle-CANv6.1.yaml and Map-VSSv6.1-CANv6.1.yaml.
+With them the conversion files are created by the commands below, which can also be run without any prompts as all inputs are given as options.</p>
+<pre tabindex="0"><code>go build
+./DomainConversionTool -t import -f Vehicle-VSSv6.1.yaml
+./DomainConversionTool -t import -f Vehicle-CANv6.1.yaml
+./DomainConversionTool -t join -f Map-VSSv6.1-CANv6.1.yaml
+./DomainConversionTool -t createfiles
+</code></pre><p>For more information please see the README in the <a href="https://github.com/covesa/vissr/tree/master/tools/DomainConversionTool">DCT</a> directory.</p>
 <h2 id="vss-tools-binary-exporter">VSS-Tools Binary Exporter</h2>
 <p>The VSS-Tools binary exporter is one of the exporters of the <a href="https://github.com/COVESA/vss-tools">COVESA/VSS-Tools</a> repo.</p>
 <p>However, running the tool is easiest done from the <a href="https://github.com/COVESA/vehicle_signal_specification/tree/master">COVESA/VSS</a> repo.
@@ -1430,19 +1437,19 @@ The make file line related to the binary exporter that points to the input file 
     <div style="left: -1000px; overflow: scroll; position: absolute; top: -1000px; border: none; box-sizing: content-box; height: 200px; margin: 0px; padding: 0px; width: 200px;">
       <div style="border: none; box-sizing: content-box; height: 200px; margin: 0px; padding: 0px; width: 200px;"></div>
     </div>
-    <script src="/vissr/js/clipboard.min.js?1797332892"></script>
-    <script src="/vissr/js/perfect-scrollbar.min.js?1797332892"></script>
-    <script src="/vissr/js/perfect-scrollbar.jquery.min.js?1797332892"></script>
-    <script src="/vissr/js/jquery.sticky.js?1797332892"></script>
-    <script src="/vissr/js/featherlight.min.js?1797332892"></script>
-    <script src="/vissr/js/highlight.pack.js?1797332892"></script>
+    <script src="/vissr/js/clipboard.min.js?1797419174"></script>
+    <script src="/vissr/js/perfect-scrollbar.min.js?1797419174"></script>
+    <script src="/vissr/js/perfect-scrollbar.jquery.min.js?1797419174"></script>
+    <script src="/vissr/js/jquery.sticky.js?1797419174"></script>
+    <script src="/vissr/js/featherlight.min.js?1797419174"></script>
+    <script src="/vissr/js/highlight.pack.js?1797419174"></script>
     <script>hljs.initHighlightingOnLoad();</script>
-    <script src="/vissr/js/modernizr.custom-3.6.0.js?1797332892"></script>
-    <script src="/vissr/js/learn.js?1797332892"></script>
-    <script src="/vissr/js/hugo-learn.js?1797332892"></script>
+    <script src="/vissr/js/modernizr.custom-3.6.0.js?1797419174"></script>
+    <script src="/vissr/js/learn.js?1797419174"></script>
+    <script src="/vissr/js/hugo-learn.js?1797419174"></script>
     
         
-            <script src="/vissr/mermaid/mermaid.js?1797332892"></script>
+            <script src="/vissr/mermaid/mermaid.js?1797419174"></script>
         
         <script>
             mermaid.initialize({ startOnLoad: true });
