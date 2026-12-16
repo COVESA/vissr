@@ -33,16 +33,20 @@ type DomainData struct {
 	Description string
 	Uid         string
 	Comment     string
+	// Capture periods in milliseconds, only given for signals of the vehicle domain. nil means not defined.
+	NormalCapture *int // normal-capture
+	FastCapture   *int // fast-capture
 }
 
 const defaultDomainName = "nonametable"
 
 // ImportResult summarizes an import operation.
 type ImportResult struct {
-	Domain     string
-	Imported   int
-	Duplicates int
-	Ignored    map[string]int // attributes that DCT does not store, with occurrence counts
+	Domain         string
+	Imported       int
+	Duplicates     int
+	CaptureUpdated int            // already imported signals whose capture periods were changed
+	Ignored        map[string]int // attributes that DCT does not store, with occurrence counts
 }
 
 // importFile reads a domain description file and stores its signals in a table named after the domain.
@@ -83,25 +87,35 @@ func (d *DCT) importFile(yamlFileName string, nameOverride string) (*ImportResul
 		return nil, err
 	}
 	if exists == 0 {
-		if _, err = tx.Exec(`CREATE TABLE ` + quoteIdent(domainName) + ` ("name" TEXT NOT NULL UNIQUE,  "type" TEXT, "datatype" TEXT, "unit" TEXT NOT NULL, "enumValues" TEXT, "min" TEXT, "max" TEXT, "deflt" TEXT, "uid" TEXT, "description" TEXT, "comment" TEXT)`); err != nil {
+		if _, err = tx.Exec(`CREATE TABLE ` + quoteIdent(domainName) + createDomainTableSQL); err != nil {
 			return nil, fmt.Errorf("creating table %s: %w", domainName, err)
 		}
 	}
 	stmt, err := tx.Prepare(`INSERT OR IGNORE INTO ` + quoteIdent(domainName) +
-		` (name, type, datatype, unit, enumValues, min, max, deflt, uid, description, comment) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		` (name, type, datatype, unit, enumValues, min, max, deflt, uid, description, comment, normalCapture, fastCapture) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return nil, err
 	}
 	defer stmt.Close()
 	result := &ImportResult{Domain: domainName, Ignored: ignored}
 	for _, s := range signals {
-		res, err := stmt.Exec(s.Path, s.Type, s.Datatype, s.Unit, s.EnumValues, s.Min, s.Max, s.Default, s.Uid, s.Description, s.Comment)
+		res, err := stmt.Exec(s.Path, s.Type, s.Datatype, s.Unit, s.EnumValues, s.Min, s.Max, s.Default, s.Uid, s.Description, s.Comment, ptrToNull(s.NormalCapture), ptrToNull(s.FastCapture))
 		if err != nil {
 			return nil, fmt.Errorf("inserting %s: %w", s.Path, err)
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
 			result.Duplicates++
-			fmt.Fprintf(d.out, "Duplicate ignored: %s\n", s.Path)
+			if s.NormalCapture != nil || s.FastCapture != nil {
+				// The capture periods are the one thing a re-import may change, as they are often added to a file later.
+				if _, err = tx.Exec(`UPDATE `+quoteIdent(domainName)+` SET normalCapture=COALESCE(?, normalCapture), fastCapture=COALESCE(?, fastCapture) WHERE name=?`,
+					ptrToNull(s.NormalCapture), ptrToNull(s.FastCapture), s.Path); err != nil {
+					return nil, fmt.Errorf("updating %s: %w", s.Path, err)
+				}
+				result.CaptureUpdated++
+				fmt.Fprintf(d.out, "Duplicate, capture periods updated: %s\n", s.Path)
+			} else {
+				fmt.Fprintf(d.out, "Duplicate ignored: %s\n", s.Path)
+			}
 		} else {
 			result.Imported++
 		}
@@ -140,7 +154,10 @@ func parseDomainYaml(data []byte, warn interface{ Write([]byte) (int, error) }) 
 			fmt.Fprintf(warn, "Row not saved in DB: %s (line %d) is not a signal description\n", key.Value, key.Line)
 			continue
 		}
-		sig, isBranch := signalFromNode(key.Value, val, ignored, warn)
+		sig, isBranch, err := signalFromNode(key.Value, val, ignored, warn)
+		if err != nil {
+			return "", nil, nil, err
+		}
 		if isBranch || sig.Path == "" {
 			continue
 		}
@@ -149,7 +166,7 @@ func parseDomainYaml(data []byte, warn interface{ Write([]byte) (int, error) }) 
 	return domainName, signals, ignored, nil
 }
 
-func signalFromNode(path string, node *yaml.Node, ignored map[string]int, warn interface{ Write([]byte) (int, error) }) (DomainData, bool) {
+func signalFromNode(path string, node *yaml.Node, ignored map[string]int, warn interface{ Write([]byte) (int, error) }) (DomainData, bool, error) {
 	sig := DomainData{Path: strings.TrimSpace(path)}
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		k, v := node.Content[i].Value, node.Content[i+1]
@@ -175,6 +192,16 @@ func signalFromNode(path string, node *yaml.Node, ignored map[string]int, warn i
 			if sig.EnumValues == "" && v.Kind != yaml.SequenceNode && nodeScalar(v) != "" {
 				fmt.Fprintf(warn, "Warning: %s: 'allowed' must be a list, ignored\n", path)
 			}
+		case "normal-capture", "fast-capture":
+			ms, err := captureFromNode(v)
+			if err != nil {
+				return sig, false, fmt.Errorf("%s: %s: %w", path, k, err)
+			}
+			if k == "normal-capture" {
+				sig.NormalCapture = &ms
+			} else {
+				sig.FastCapture = &ms
+			}
 		case "default":
 			if v.Kind == yaml.SequenceNode {
 				sig.Default = nodeJSONArray(v)
@@ -185,7 +212,19 @@ func signalFromNode(path string, node *yaml.Node, ignored map[string]int, warn i
 			ignored[k]++
 		}
 	}
-	return sig, sig.Type == "branch"
+	return sig, sig.Type == "branch", nil
+}
+
+// captureFromNode reads a capture period, given as a number of milliseconds or as a string with the unit ms or s.
+func captureFromNode(n *yaml.Node) (int, error) {
+	if n.Kind != yaml.ScalarNode || n.Tag == "!!null" {
+		return 0, errors.New("must be a number of milliseconds, optionally followed by ms or s")
+	}
+	ms, err := parseCaptureValue(n.Value)
+	if err == nil {
+		_, err = encodeCapturePeriod(ms)
+	}
+	return ms, err
 }
 
 func nodeScalar(n *yaml.Node) string {
