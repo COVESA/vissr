@@ -7,12 +7,22 @@ SwCs categorized as tools are used "off-line" to create artefacts that can then 
 ## Domain Conversion Tool
 The DCT creates the following:
 * Two files used by a feeder for instructions on how to convert signals between the northbound domain and a southbound domain.
-* A file containing a YAML representation of the northbound domain, to be usd as input to the VSS-Tools binary exporter.
+* A file containing a YAML representation of the northbound domain, to be used as input to the VSS-Tools binary exporter.
 The input to the DCT are three files:
 * A YAML representation of signals of a northbound domain.
 * A YAML representation of signals of a southbound domain.
 * A YAML representation of pairs of signals from respective domain that the feeder should convert between.
-For more information plese see the README in the [DCT](https://github.com/covesa/vissr/tree/master/tools/DomainConversionTool) directory.
+
+The DCT directory contains a complete set of example files for VSS 6.1: Vehicle-VSSv6.1.yaml, Vehicle-CANv6.1.yaml and Map-VSSv6.1-CANv6.1.yaml.
+With them the conversion files are created by the commands below, which can also be run without any prompts as all inputs are given as options.
+```
+go build
+./DomainConversionTool -t import -f Vehicle-VSSv6.1.yaml
+./DomainConversionTool -t import -f Vehicle-CANv6.1.yaml
+./DomainConversionTool -t join -f Map-VSSv6.1-CANv6.1.yaml
+./DomainConversionTool -t createfiles
+```
+For more information please see the README in the [DCT](https://github.com/covesa/vissr/tree/master/tools/DomainConversionTool) directory.
 
 
 ## VSS-Tools Binary Exporter

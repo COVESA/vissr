@@ -64,7 +64,8 @@ The value is set to 'viss-inline:Data-not-available' which is due to that the fe
 At startup the feederv3 reads the file VssVehicle.cvt which has been created by the [Domain Conversion Tool](/vissr/tools/).
 This file contains the instructions for how signals are mapped and scaled when they traverse between the 'vehicle domain' and the 'VSS domain',
 but the feederv3 also uses this information to select which signals to create simulated values for.
-The cvt-file that comes with the repo only contains the five signals that can be read in the tools/DomainConversionTool/Map-VSSv0.1-CANv0.1.yaml file.
+The cvt-file that comes with the repo only contains the five signals Vehicle.LowVoltageSystemState, Vehicle.CurrentLocation.GNSSReceiver.FixType, Vehicle.CurrentLocation.Longitude, Vehicle.TripMeterReading and Vehicle.Speed
+(and their Vehicle domain counterparts). The Domain Conversion Tool directory, tools/DomainConversionTool, contains example files for creating a cvt-file with all signals of VSS 6.1.
 So if we want to get a response with a simulated value a client request to any of these signals must be issued, e. g. like below.
 An alternative would be to create a new cvt-file with more signals first.
 ```
