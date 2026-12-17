@@ -43,7 +43,7 @@ typedef struct {
 	uint16 capturePeriod; /* 0: no read requests, <15000: milliseconds, >15000: seconds after subtracting 15000 */
 } FeederConversionData;`
 
-const createConversionPreparationSQL = `CREATE TABLE "ConversionPreparation" ("id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, "name" TEXT NOT NULL, "mapIndex" INTEGER, "type" TEXT, "datatype" TEXT, "conversionIndex" INTEGER, "captureMs" INTEGER)`
+const createConversionPreparationSQL = `CREATE TABLE "ConversionPreparation" ("id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, "name" TEXT NOT NULL, "mapIndex" INTEGER, "type" TEXT, "datatype" TEXT, "conversionIndex" INTEGER, "captureMs" INTEGER, "note" TEXT)`
 
 const createDomainTableSQL = ` ("name" TEXT NOT NULL UNIQUE,  "type" TEXT, "datatype" TEXT, "unit" TEXT NOT NULL, "enumValues" TEXT, "min" TEXT, "max" TEXT, "deflt" TEXT, "uid" TEXT, "description" TEXT, "comment" TEXT, "normalCapture" INTEGER, "fastCapture" INTEGER)`
 
@@ -90,8 +90,10 @@ func createTables(db *sql.DB) error {
 	} else if _, err := db.Exec(`UPDATE "InternalTool" SET structDef_Go=?, structDef_C=? WHERE rowid=1`, structDefGo, structDefC); err != nil {
 		return fmt.Errorf("updating InternalTool table: %w", err)
 	}
-	if err := addColumnIfMissing(db, "ConversionPreparation", "captureMs"); err != nil {
-		return err
+	for _, c := range [][2]string{{"captureMs", "INTEGER"}, {"note", "TEXT"}} {
+		if err := addColumnIfMissing(db, "ConversionPreparation", c[0], c[1]); err != nil {
+			return err
+		}
 	}
 	tables, err := listDomainTables(db)
 	if err != nil {
@@ -99,7 +101,7 @@ func createTables(db *sql.DB) error {
 	}
 	for _, t := range tables {
 		for _, c := range domainTableAddedColumns {
-			if err = addColumnIfMissing(db, t, c); err != nil {
+			if err = addColumnIfMissing(db, t, c, "INTEGER"); err != nil {
 				return err
 			}
 		}
@@ -107,8 +109,8 @@ func createTables(db *sql.DB) error {
 	return nil
 }
 
-// addColumnIfMissing adds an INTEGER column to a table, if the table does not have it.
-func addColumnIfMissing(db *sql.DB, table string, column string) error {
+// addColumnIfMissing adds a column of the given SQL type to a table, if the table does not have it.
+func addColumnIfMissing(db *sql.DB, table string, column string, sqlType string) error {
 	rows, err := db.Query(`SELECT name FROM pragma_table_info(?)`, table)
 	if err != nil {
 		return fmt.Errorf("reading the columns of %s: %w", table, err)
@@ -131,7 +133,7 @@ func addColumnIfMissing(db *sql.DB, table string, column string) error {
 	if found {
 		return nil
 	}
-	if _, err = db.Exec(`ALTER TABLE ` + quoteIdent(table) + ` ADD COLUMN ` + quoteIdent(column) + ` INTEGER`); err != nil {
+	if _, err = db.Exec(`ALTER TABLE ` + quoteIdent(table) + ` ADD COLUMN ` + quoteIdent(column) + ` ` + sqlType); err != nil {
 		return fmt.Errorf("upgrading table %s: %w", table, err)
 	}
 	return nil

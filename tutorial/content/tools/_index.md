@@ -24,6 +24,11 @@ go build
 ```
 The conversion file contains a capture period per signal (how often the feeder shall read it from the vehicle interface), taken from the properties normal-capture and fast-capture of the vehicle domain signals,
 or from defaults that can be set with the options --normalcapture and --fastcapture. The file has a format version, and the option --cvtformat 1 creates the older format that the current feeders read.
+The DCT also has a graphical user interface that guides through the steps (setup, import of the domains, join, creation of the feeder files and the VSS tree), shows the signals and signal pairs, explains why a pair could not be converted, and shows the part of the documentation that is relevant to the current step.
+It is started with the command below, which prints an address to open in the browser.
+```
+./DomainConversionTool -t gui
+```
 For more information please see the README in the [DCT](https://github.com/covesa/vissr/tree/master/tools/DomainConversionTool) directory.
 
 
