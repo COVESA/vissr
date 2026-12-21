@@ -15,7 +15,7 @@ import (
 	"github.com/akamensky/argparse"
 	"github.com/covesa/vissr/utils"
 	"github.com/go-redis/redis"
-	_ "github.com/mattn/go-sqlite3"
+	"github.com/covesa/vissr/utils/sqlitedb"
 	"io"
 	"net"
 	"os"
@@ -685,7 +685,7 @@ func main() {
 	case "sqlite":
 		var dbErr error
 		if utils.FileExists(*dbFile) {
-			dbHandle, dbErr = sql.Open("sqlite3", *dbFile)
+			dbHandle, dbErr = sqlitedb.Open(*dbFile)
 			if dbErr != nil {
 				utils.Error.Printf("Could not open state storage file = %s, err = %s", *dbFile, dbErr)
 				os.Exit(1)

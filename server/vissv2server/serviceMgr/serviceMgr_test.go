@@ -18,6 +18,7 @@ import (
 
 	"github.com/apache/iotdb-client-go/client"
 	"github.com/covesa/vissr/utils"
+	"github.com/covesa/vissr/utils/sqlitedb"
 )
 
 // TestMain initialises the package-level utils loggers before tests
@@ -3917,7 +3918,7 @@ func TestGetNumOfPopulatedRingElements_HeadLessThanTail(t *testing.T) {
 // --------------------------------------------------------------------------
 
 func openTestSqlite() *sql.DB {
-	db, err := sql.Open("sqlite3", ":memory:")
+	db, err := sqlitedb.Open(":memory:")
 	if err != nil {
 		panic("cannot open in-memory sqlite: " + err.Error())
 	}
@@ -4775,7 +4776,7 @@ func TestClCapture1dim_FeederMessageBranches(t *testing.T) {
 // sqliteBackend.Get by issuing a raw query that returns only one column
 // while the Scan call expects two.
 func TestSqliteBackend_GetScanError(t *testing.T) {
-	db, err := sql.Open("sqlite3", ":memory:")
+	db, err := sqlitedb.Open(":memory:")
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -4804,7 +4805,7 @@ func TestSqliteBackend_GetScanError(t *testing.T) {
 	}
 	b := newSqliteBackend(db)
 	result := b.Get("Vehicle.NullVal")
-	// NULL scan into string returns "" not an error in go-sqlite3;
+	// NULL scan into string returns "" not an error in the SQLite driver;
 	// the result should still be a valid JSON string.
 	if result == "" {
 		t.Error("expected non-empty result even for NULL c_value row")
@@ -4817,7 +4818,7 @@ func TestSqliteBackend_GetScanError(t *testing.T) {
 // happy path through rows.Err() == nil produces a valid result, and
 // document the nil branch as effectively dead in practice.
 func TestSqliteBackend_GetRowsErr_NilBranch(t *testing.T) {
-	db, err := sql.Open("sqlite3", ":memory:")
+	db, err := sqlitedb.Open(":memory:")
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -4844,7 +4845,7 @@ func TestSqliteBackend_GetRowsErr_NilBranch(t *testing.T) {
 // violation).  We create a table with a CHECK constraint that rejects the
 // specific value we try to write.
 func TestSqliteBackend_SetExecConstraintError(t *testing.T) {
-	db, err := sql.Open("sqlite3", ":memory:")
+	db, err := sqlitedb.Open(":memory:")
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -4879,7 +4880,7 @@ func TestSqliteBackend_SetExecConstraintError(t *testing.T) {
 // When len(path) < 2, the trimmedPath == path branch is taken without any
 // quote removal.
 func TestSqliteBackend_SetShortPath(t *testing.T) {
-	db, err := sql.Open("sqlite3", ":memory:")
+	db, err := sqlitedb.Open(":memory:")
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -4904,7 +4905,7 @@ func TestSqliteBackend_SetShortPath(t *testing.T) {
 // TestSqliteBackend_SetUnquotedPath verifies that a path without surrounding
 // quotes is left unchanged (the condition path[0]=='"' is false).
 func TestSqliteBackend_SetUnquotedPath(t *testing.T) {
-	db, err := sql.Open("sqlite3", ":memory:")
+	db, err := sqlitedb.Open(":memory:")
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}

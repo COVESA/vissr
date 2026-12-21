@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/covesa/vissr/utils"
-	_ "github.com/mattn/go-sqlite3"
 )
 
 type CLPack struct {

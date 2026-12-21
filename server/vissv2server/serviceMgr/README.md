@@ -31,6 +31,8 @@ The VISSv2 service manager is started with input on which state storage implemen
 
 At startup,<br>
 - for SQLite it tries to read a DB file named statestorage.db, located in the same directory.
+The SQLite access is made with a driver that is written in Go (modernc.org/sqlite), through the `utils/sqlitedb` package that the feeders and the Domain Conversion Tool also use, so no C compiler is needed.
+A process that finds the file locked by another one, e.g. a feeder that is writing, waits up to 5 seconds for it.
 - for Redis it tries to instantiate a Redis client for the configured Redis DB.
 - for Apache IoTDB it uses the IoTDB Go client to create a session connection to the configured IoTDB server.
 - For None, the server will instead of accessing data from a DB, instead generate a dummy integer value, see below.
