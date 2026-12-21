@@ -37,6 +37,7 @@ This file can be augmented with more unit scalings than its current examples. A 
 
 ## Running DCT
 DCT is a Go program that is built and started from this directory, as it by default reads `UnitScaling.yaml` from the current directory.
+It uses a pure Go SQLite driver (modernc.org/sqlite), so no C compiler is needed to build it.
 ```
 go build
 ./DomainConversionTool -t <task> [options]

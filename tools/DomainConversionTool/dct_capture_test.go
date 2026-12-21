@@ -211,7 +211,7 @@ func TestCaptureNotInDatamodel(t *testing.T) {
 
 func TestDatabaseMigration(t *testing.T) {
 	dbFile := filepath.Join(t.TempDir(), "old.db")
-	old, err := sql.Open("sqlite3", dbFile)
+	old, err := sql.Open(sqlDriver, dbFile)
 	if err != nil {
 		t.Fatal(err)
 	}
