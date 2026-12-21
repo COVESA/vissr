@@ -16,6 +16,7 @@ package main
 import (
 	"bufio"
 	"database/sql"
+	"github.com/covesa/vissr/utils/sqlitedb"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -36,7 +37,7 @@ import (
 
 func newTestSqliteDb(t *testing.T, paths ...string) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "statestorage.db"))
+	db, err := sqlitedb.Open(filepath.Join(t.TempDir(), "statestorage.db"))
 	if err != nil {
 		t.Fatalf("sql.Open: %v", err)
 	}
@@ -119,7 +120,7 @@ func TestSqliteSet_NilHandleIsAnErrorNotAPanic(t *testing.T) {
 }
 
 func TestSqliteSet_MissingTableIsAnError(t *testing.T) {
-	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "empty.db"))
+	db, err := sqlitedb.Open(filepath.Join(t.TempDir(), "empty.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -490,7 +491,7 @@ func TestStatestorageSet_OnlyTheSelectedBackendIsUsed(t *testing.T) {
 
 func TestStatestorageSet_FailureIsMinusOne(t *testing.T) {
 	t.Run("sqlite table missing", func(t *testing.T) {
-		db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "e.db"))
+		db, err := sqlitedb.Open(filepath.Join(t.TempDir(), "e.db"))
 		if err != nil {
 			t.Fatal(err)
 		}

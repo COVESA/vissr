@@ -27,7 +27,7 @@ import (
 	"github.com/bradfitz/gomemcache/memcache"
 	"github.com/covesa/vissr/utils"
 	"github.com/go-redis/redis"
-	_ "github.com/mattn/go-sqlite3"
+	"github.com/covesa/vissr/utils/sqlitedb"
 )
 
 // mapString returns m[key] as a string. Returns "", false on absent, nil, or wrong type.
@@ -1083,7 +1083,7 @@ func main() {
 	case "sqlite":
 		var dbErr error
 		if utils.FileExists(*dbFile) {
-			dbHandle, dbErr = sql.Open("sqlite3", *dbFile)
+			dbHandle, dbErr = sqlitedb.Open(*dbFile)
 			if dbErr != nil {
 				utils.Error.Printf("Could not open state storage file = %s, err = %s", *dbFile, dbErr)
 				os.Exit(1)

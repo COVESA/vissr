@@ -14,11 +14,8 @@ import (
 	"fmt"
 	"strings"
 
-	_ "modernc.org/sqlite" // a pure Go driver, so DCT needs no C compiler and builds without C warnings
+	"github.com/covesa/vissr/utils/sqlitedb"
 )
-
-// The name of the database/sql driver, see the import above.
-const sqlDriver = "sqlite"
 
 // Tables that are not domain tables.
 var otherTables []string = []string{"ConversionPreparation", "InternalTool"}
@@ -55,7 +52,7 @@ var domainTableAddedColumns = []string{"normalCapture", "fastCapture"}
 
 // openDB opens (and if needed initializes or upgrades) the DCT database file.
 func openDB(dbFile string) (*sql.DB, error) {
-	db, err := sql.Open(sqlDriver, dbFile)
+	db, err := sqlitedb.Open(dbFile)
 	if err != nil {
 		return nil, fmt.Errorf("unable to open db %s: %w", dbFile, err)
 	}

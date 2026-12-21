@@ -14,13 +14,12 @@ package serviceMgr
 
 import (
 	"bufio"
-	"database/sql"
 	"encoding/json"
 	"github.com/apache/iotdb-client-go/client"
 	"github.com/bradfitz/gomemcache/memcache"
 	"github.com/covesa/vissr/utils"
 	"github.com/go-redis/redis"
-	_ "github.com/mattn/go-sqlite3"
+	"github.com/covesa/vissr/utils/sqlitedb"
 	"io"
 	"net"
 	"net/http"
@@ -1957,7 +1956,7 @@ func ServiceMgrInit(mgrId int, serviceMgrChan chan map[string]interface{}, state
 	switch stateDbType {
 	case "sqlite":
 		if utils.FileExists(dbFile) {
-			db, openErr := sql.Open("sqlite3", dbFile)
+			db, openErr := sqlitedb.Open(dbFile)
 			if openErr != nil {
 				utils.Error.Printf("Could not open state storage file = %s, err = %s", dbFile, openErr)
 				os.Exit(1)

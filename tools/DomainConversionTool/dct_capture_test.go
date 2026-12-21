@@ -10,9 +10,9 @@ package main
 
 import (
 	"bytes"
-	"database/sql"
 	"encoding/binary"
 	"fmt"
+	"github.com/covesa/vissr/utils/sqlitedb"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -211,7 +211,7 @@ func TestCaptureNotInDatamodel(t *testing.T) {
 
 func TestDatabaseMigration(t *testing.T) {
 	dbFile := filepath.Join(t.TempDir(), "old.db")
-	old, err := sql.Open(sqlDriver, dbFile)
+	old, err := sqlitedb.Open(dbFile)
 	if err != nil {
 		t.Fatal(err)
 	}
